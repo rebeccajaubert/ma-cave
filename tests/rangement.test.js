@@ -43,3 +43,18 @@ test('mirrorRack / rackLabel / rackOrderFromEntrance : gauche et droite vus depu
   assert.deepEqual(rackOrderFromEntrance('avant'), ['G', 'IG', 'ID', 'D']);
   assert.deepEqual(rackOrderFromEntrance('fond'), ['D', 'ID', 'IG', 'G']);   // de gauche à droite pour qui entre au fond
 });
+
+// ---------- Disposition en direct ----------
+import { stepOffset, layoutConfig } from '../js/lib.js';
+test('stepOffset : pas de 10 cm, borné, arrondi', () => {
+  assert.equal(stepOffset(0, 0.1, 4), 0.1); assert.equal(stepOffset(0.3, -0.1, 4), 0.2);
+  assert.equal(stepOffset(3.95, 0.1, 4), 4); assert.equal(stepOffset(4, 0.1, 4), 4);
+  assert.equal(stepOffset(-1.1, -0.1, 1.1), -1.1);
+});
+test('layoutConfig : seule la disposition change', () => {
+  const c = normalizeConfig({ rev: 3, nom: 'X', racks: { G: { style: 'cases', cols: 6, rows: 5, colW: [0.5, 0.6, 0.6, 0.6, 0.6, 0.6] } } });
+  const n = layoutConfig(c, { entree: 'fond', ilotX: -0.3, z: { G: 0.5, IG: 0, ID: 0, D: -1 } });
+  assert.equal(n.entree, 'fond'); assert.equal(n.ilotX, -0.3); assert.equal(n.racks.G.z, 0.5); assert.equal(n.racks.D.z, -1);
+  assert.equal(n.racks.IG.z, undefined); assert.equal(n.nom, 'X'); assert.deepEqual(n.racks.G.colW, c.racks.G.colW);
+  assert.deepEqual(layoutConfig(c, { entree: 'avant', ilotX: 0, z: {} }), c);   // rien de changé : réglage identique
+});

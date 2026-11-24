@@ -671,3 +671,25 @@ export const mirrorRack = (k, entree) => (entree === 'fond' ? MIRROR[k] || k : k
 export const rackLabel = (k, entree) => RACK_NAMES[mirrorRack(k, entree)] || k;
 /** Clés des casiers de gauche à droite pour qui entre (ordre de la barre du bas). */
 export const rackOrderFromEntrance = (entree) => ['G', 'IG', 'ID', 'D'].map((k) => mirrorRack(k, entree));
+
+/**
+ * Un pas de décalage (± 10 cm) : la valeur avancée d'un pas, bornée à ± `max`, arrondie au centimètre. À la limite,
+ * la valeur ne change plus (l'appelant le signale).
+ * @param {number} value décalage actuel (m)
+ * @param {number} step pas signé (m)
+ * @param {number} max borne (m)
+ */
+export const stepOffset = (value, step, max) => Math.round(clamp((Number(value) || 0) + step, -max, max) * 100) / 100 || 0;
+
+/**
+ * Réglage complet après un réglage de disposition en direct : seuls l'entrée, la position de l'îlot et celle de chaque
+ * casier changent ; nom, types, dimensions et séparations restent tels quels. Passe par `normalizeConfig` (bornes, et
+ * décalages nuls non écrits).
+ * @param {object} config réglage actuel (normalisé)
+ * @param {{entree: string, ilotX: number, z: Object<string, number>}} layout disposition choisie
+ */
+export function layoutConfig(config, layout) {
+  const racks = {};
+  for (const k of RACK_ORDER) racks[k] = { ...config.racks[k], z: layout.z?.[k] || 0 };
+  return normalizeConfig({ ...config, rev: CONFIG_REV, entree: layout.entree, ilotX: layout.ilotX, racks });
+}
