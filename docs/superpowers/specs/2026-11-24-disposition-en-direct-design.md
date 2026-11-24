@@ -51,3 +51,25 @@ L'écran *Rangement de la cave* garde le texte au sol, les types de rangement et
 ## Laissé au constructeur
 Mise en forme exacte du bandeau ; façon de reconstruire la cave (un `group` reconstruit) ; recalcul du cadrage de la vue
 d'ensemble quand la cave change de longueur.
+
+---
+
+## Étape 1 (itération 2, après essai de l'utilisatrice)
+
+Retours de l'utilisatrice : quand l'entrée change de côté, on ne voit pas l'écriture changer ; on doit pouvoir déplacer
+tout l'îlot ou un seul de ses côtés, avec des options claires ; les murs latéraux aussi ; un sous-menu plutôt que tout
+dans un même bandeau. Décisions (validées : « oui les deux, sur les côtés et en longueur ») :
+
+- **Sous-menu** : *Rangement de la cave* → **Changer la disposition** ouvre une fiche à trois choix : **L'entrée**,
+  **Les murs**, **L'îlot**. Chacun ouvre la maquette avec seulement ses commandes, et Annuler / Enregistrer en bas.
+- **L'entrée** : Devant / Au fond. **La vue ne tourne plus pendant le réglage** : on voit le texte au sol et
+  « ▼ ENTRÉE ▼ » passer à l'autre bout de la cave. La vue d'ensemble se replace du côté de l'entrée après Enregistrer.
+- **Les murs** : choisir « Mur gauche » ou « Mur droit » (gros boutons, ou en touchant le mur), puis ▲ ▼ le long de la
+  cave et ◀ ▶ de côté (vers le centre ou vers la voûte).
+- **L'îlot** : choisir « Tout l'îlot », « Côté gauche » ou « Côté droit » (toucher une face la choisit), puis ▲ ▼ et ◀ ▶.
+- **Limites** (choix de l'auteur) : un mur ne recule pas dans la voûte ; au moins 60 cm de passage entre un mur et
+  l'îlot ; les deux côtés de l'îlot ne se chevauchent pas (ils peuvent s'écarter). Pas de 10 cm, message « C'est la
+  limite de ce côté » ou « Il faut garder au moins 60 cm de passage ».
+- **Réglage** : chaque casier a `x` (décalage de côté, m) en plus de `z` ; `ilotX` (version non publiée) est converti en
+  `x` des deux côtés de l'îlot et n'est plus écrit.
+- Gauche / droite et ◀ ▶ se disent toujours pour qui entre (comme avant).
