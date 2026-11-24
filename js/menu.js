@@ -116,9 +116,9 @@ export function showLayoutMenu() {
   openSheet('Changer la disposition', `
     <p class="help">Choisissez ce que vous voulez changer : la maquette s'affiche avec les boutons, chaque appui se voit tout de suite. « Enregistrer » garde tout, « Annuler » remet comme avant.</p>
     <div class="list">
-      ${row('layout-entree', '🚪', 'L\'entrée', `Devant ou au fond · aujourd'hui : ${config.entree === 'fond' ? 'au fond' : 'devant'}`)}
-      ${row('layout-murs', '🧱', 'Les murs', `Mur gauche, mur droit : en longueur et de côté${moved(['G', 'D']) ? ' · déjà déplacé' : ''}`)}
-      ${row('layout-ilot', '🏝️', 'L\'îlot', `Tout l'îlot ou un seul côté${moved(['IG', 'ID']) ? ' · déjà déplacé' : ''}`)}
+      ${row('layout-entree', '🚪', 'L\'entrée', `Aujourd'hui : ${config.entree === 'fond' ? 'au fond' : 'devant'}`)}
+      ${row('layout-murs', '🧱', 'Les murs', `En longueur et de côté${moved(['G', 'D']) ? ' · déplacés' : ''}`)}
+      ${row('layout-ilot', '🏝️', 'L\'îlot', `Tout l'îlot ou un seul côté${moved(['IG', 'ID']) ? ' · déplacé' : ''}`)}
     </div>
     <div class="btns"><button class="btn block" data-act="config">Retour</button></div>`, true);
 }

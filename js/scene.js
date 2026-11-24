@@ -625,7 +625,9 @@ function whereText(sel) {
   const k = targets(sel)[0]; if (!k) return '';
   const toEntry = rackZ(k) * entrySign(), side = (shown.x[k] || 0) * entrySign();
   const along = toEntry ? `${Math.round(Math.abs(toEntry) * 100)} cm plus ${toEntry > 0 ? 'près de' : 'loin de'} l'entrée` : 'au milieu de la cave';
-  const across = side ? ` · ${Math.round(Math.abs(side) * 100)} cm vers la ${side > 0 ? 'droite' : 'gauche'}` : '';
+  // Un mur ne peut que s'avancer vers le centre (il ne recule pas dans la voûte) : on le dit ainsi
+  const across = !side ? '' : k === 'G' || k === 'D' ? ` · ${Math.round(Math.abs(side) * 100)} cm vers le centre`
+    : ` · ${Math.round(Math.abs(side) * 100)} cm vers la ${side > 0 ? 'droite' : 'gauche'}`;
   return `${sel === 'ILOT' ? 'Tout l\'îlot' : shortName(k)} : ${along}${across}`;
 }
 function paintLayout() {
