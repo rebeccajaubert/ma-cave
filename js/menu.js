@@ -103,10 +103,24 @@ export function showConfig(focus = null) {
     </form>`, true);
   $('cfgFocus')?.scrollIntoView({ block: 'start' });
 }
-/** Disposition enregistrée, en une phrase (« Entrée devant · îlot au centre · 1 casier décalé »). */
+/** Disposition enregistrée, en une phrase (« Entrée devant · 2 casiers déplacés »). */
 function layoutSummary() {
-  const moved = RACK_ORDER.filter((k) => rk[k].z).length, x = config.ilotX || 0;
-  return `Entrée ${config.entree === 'fond' ? 'au fond' : 'devant'} · îlot ${Math.abs(x) < 0.005 ? 'au centre' : `décalé de ${Math.round(Math.abs(x) * 100)} cm`} · ${moved ? `${moved} casier${moved > 1 ? 's' : ''} décalé${moved > 1 ? 's' : ''}` : 'casiers au milieu de la cave'}`;
+  const moved = RACK_ORDER.filter((k) => rk[k].z || rk[k].x).length;
+  return `Entrée ${config.entree === 'fond' ? 'au fond' : 'devant'} · ${moved ? `${moved} casier${moved > 1 ? 's' : ''} déplacé${moved > 1 ? 's' : ''}` : 'casiers à leur place d\'origine'}`;
+}
+/** « Changer la disposition » : sous-menu, un réglage à la fois sur la maquette (entrée, murs, îlot). */
+export function showLayoutMenu() {
+  const row = (act, icon, title, sub) => `<button class="row" data-act="${act}"><span class="dot big" aria-hidden="true">${icon}</span>
+      <span class="main"><div class="n">${title}</div><div class="s">${esc(sub)}</div></span><span class="y">›</span></button>`;
+  const moved = (ks) => ks.filter((k) => rk[k].z || rk[k].x).length;
+  openSheet('Changer la disposition', `
+    <p class="help">Choisissez ce que vous voulez changer : la maquette s'affiche avec les boutons, chaque appui se voit tout de suite. « Enregistrer » garde tout, « Annuler » remet comme avant.</p>
+    <div class="list">
+      ${row('layout-entree', '🚪', 'L\'entrée', `Devant ou au fond · aujourd'hui : ${config.entree === 'fond' ? 'au fond' : 'devant'}`)}
+      ${row('layout-murs', '🧱', 'Les murs', `Mur gauche, mur droit : en longueur et de côté${moved(['G', 'D']) ? ' · déjà déplacé' : ''}`)}
+      ${row('layout-ilot', '🏝️', 'L\'îlot', `Tout l'îlot ou un seul côté${moved(['IG', 'ID']) ? ' · déjà déplacé' : ''}`)}
+    </div>
+    <div class="btns"><button class="btn block" data-act="config">Retour</button></div>`, true);
 }
 /** « Longueur ≈ 3,6 m · hauteur ≈ 1,9 m » pour un casier. */
 function sizeText(style, cols, rows, k = null) {

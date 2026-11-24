@@ -6,7 +6,7 @@ import { exportData, restoreCopy, showCopies } from './backup.js';
 import { WINE_FIELDS, addToCase, capacityOf, isCasesRack, locText, removeBottles, styleOf, wineOf } from './cases.js';
 import { CONFIG_KEY, DEV, TYPES, allBottles, bottleAt, colNo, config, deleteRecord, rackName, persistBatch, records, saveRecord, saved, typeOf } from './data.js';
 import { clearDemo, seedDemo } from './demo.js';
-import { clearPart, confirmConfigChange, pickStyle, showConfig, showInstall, showInventory, showMenu, showRackTools, showSettings, showSoon, showWelcome, stepTool } from './menu.js';
+import { clearPart, confirmConfigChange, pickStyle, showConfig, showLayoutMenu, showInstall, showInventory, showMenu, showRackTools, showSettings, showSoon, showWelcome, stepTool } from './menu.js';
 import { BOTTLE_OUT, adjust, bottleLocal, caseLocal, clampView, dFor, dMax, focusCase, focusSlot, hideHero, highlighted, inRack, presentBottle, racks, rebuildBottles, restV, rk, selRing, setHighlight, setPicked, showRack, slotWorld, startAdjust, startLayout, view, viewW } from './scene.js';
 import { runSearch } from './search.js';
 import { pick } from './touch.js';
@@ -378,8 +378,9 @@ $('sheetBody').addEventListener('click', async (e) => {
     const f = $('configForm'), changed = f && ((f.elements.nom.value.trim() || config.nom) !== config.nom
       || RACK_ORDER.some((k) => ['style', 'cols', 'rows'].some((x) => String(f.elements[`${k}_${x}`]?.value ?? '') !== String(rk[k][x]))));
     if (changed && !await ask('Vos changements de cet écran (texte au sol, rangement des casiers) ne sont pas encore appliqués. Les abandonner pour changer la disposition ?', 'Les abandonner', 'Rester ici')) return;
-    endMode(); closeSheet(); startLayout();
+    endMode(); showLayoutMenu();
   }
+  else if (act === 'layout-entree' || act === 'layout-murs' || act === 'layout-ilot') { closeSheet(); startLayout(act.slice(7)); }
   else if (act === 'export') exportData();
   else if (act === 'import') $('importInput').click();
   else if (act === 'snapshots') showCopies();
@@ -447,9 +448,9 @@ $('sheetBody').addEventListener('submit', async (e) => {
   } else if (e.target.id === 'configForm') {
     const d = Object.fromEntries(new FormData(e.target).entries()), racksIn = {};
     // On garde les séparations réglées à la main (normalizeConfig les ajuste au nouveau nombre de colonnes et rangées)
-    for (const k of RACK_ORDER) racksIn[k] = { style: d[`${k}_style`], cols: d[`${k}_cols`], rows: d[`${k}_rows`], colW: rk[k].colW, rowH: rk[k].rowH, z: rk[k].z };
+    for (const k of RACK_ORDER) racksIn[k] = { style: d[`${k}_style`], cols: d[`${k}_cols`], rows: d[`${k}_rows`], colW: rk[k].colW, rowH: rk[k].rowH, z: rk[k].z, x: rk[k].x };
     // La disposition (entrée, îlot, position des casiers) se règle sur la maquette : on garde celle enregistrée
-    const next = normalizeConfig({ nom: (d.nom || '').trim(), rev: CONFIG_REV, entree: config.entree, ilotX: config.ilotX, racks: racksIn });   // rev : valeurs choisies à l'instant, aucune conversion
+    const next = normalizeConfig({ nom: (d.nom || '').trim(), rev: CONFIG_REV, entree: config.entree, racks: racksIn });   // rev : valeurs choisies à l'instant, aucune conversion
     if (!await confirmConfigChange(next)) return;
     try { localStorage.setItem(CONFIG_KEY, JSON.stringify(next)); } catch { return toast('Impossible d\'enregistrer le réglage sur cet appareil (stockage bloqué)'); }
     location.reload();

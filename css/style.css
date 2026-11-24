@@ -184,6 +184,7 @@ body.adjusting #adjustBar { top: calc(var(--sat) + 12px); }
 #layoutBar { position: fixed; top: calc(var(--sat) + 8px); left: 10px; right: 10px; z-index: 7; display: flex; flex-direction: column; gap: 6px;
   background: #fff4d6; color: #4a3500; border: 2px solid #e0a800; border-radius: 16px; padding: 8px 10px; font-size: 15px; line-height: 1.25; }
 #layoutBar .bannerRow { display: flex; gap: 8px; align-items: center; }
+#layoutBar .bannerRow[hidden] { display: none; }
 #layoutBar .lab { flex: 0 0 52px; font-weight: 700; }
 /* Message sur deux lignes réservées : le bandeau ne change pas de hauteur, les boutons ne bougent pas sous le doigt */
 #layoutText { min-height: 2.5em; display: flex; align-items: center; }
@@ -232,3 +233,5 @@ body.laying #updateBar { display: none; }
 /* Demande à trois choix (déplacer une case : empiler, échanger, annuler) : boutons l'un sous l'autre, le principal en haut */
 #dialogBox.three .btns { flex-direction: column-reverse; align-items: stretch; }
 #dialogBox.three .btns .btn { width: 100%; }
+/* Sous-menu « Changer la disposition » : une grosse icône à la place de la pastille de couleur */
+.dot.big { width: auto; height: auto; border: 0; border-radius: 0; font-size: 28px; line-height: 1; }
