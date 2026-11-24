@@ -1,7 +1,7 @@
 // Gestes sur la scène : tourner, faire défiler, zoomer, et trouver l'emplacement ou la bouteille touchée.
 import { parseId, caseIdOf, clamp, lastAtMost, BOTTLE_D, pileOf, slotId, RACK_ORDER } from './lib.js';
 import { allBottles } from './data.js';
-import { BASE, TAN_V, adjust, bottleLocal, camera, canvas, clampView, dragSeparator, ndc, paintSeps, rackPoint, racks, raycaster, sepAt, sizesOf, tmpV, view } from './scene.js';
+import { BASE, TAN_V, adjust, bottleLocal, layoutMode, layoutPick, camera, canvas, clampView, dragSeparator, ndc, paintSeps, rackPoint, racks, raycaster, sepAt, sizesOf, tmpV, view } from './scene.js';
 import { onTap } from './sheet.js';
 import { $ } from './util.js';
 
@@ -41,6 +41,12 @@ canvas.addEventListener('pointermove', (e) => {
 function endPointer(e) {
   const had = pointers.delete(e.pointerId);
   if (adjust) { adjust.drag = null; tapStart = null; return; }   // en réglage, un toucher n'ouvre rien
+  if (layoutMode) {   // disposition : un appui court sur un casier le choisit (rien ne s'ouvre) ; tourner reste possible
+    if (had && tapStart && pointers.size === 0 && e.type === 'pointerup' && performance.now() - tapStart.t < 500) {
+      const hit = pick(e.clientX, e.clientY); if (hit?.type === 'rack') layoutPick(hit.key);
+    }
+    tapStart = null; return;
+  }
   if (had && tapStart && pointers.size === 0 && e.type === 'pointerup' && performance.now() - tapStart.t < 500) onTap(e.clientX, e.clientY);
   tapStart = null;
 }

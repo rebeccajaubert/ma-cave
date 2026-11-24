@@ -1,5 +1,5 @@
 // Menu, réglages, gestion d'un casier (vider), aides (bienvenue, à boire bientôt, installation).
-import { parseId, caseIdOf, esc, caveSummary, totalBottles, qty, rackLimits, STYLES, RACK_ORDER, rackGrid, rackSize, meters, clamp, recordsIn, drinkSoon, colIndex, RACK_Z_MAX, ILOT_X_MAX, rackOrderFromEntrance } from './lib.js';
+import { parseId, caseIdOf, esc, caveSummary, totalBottles, qty, rackLimits, STYLES, RACK_ORDER, rackGrid, rackSize, meters, clamp, recordsIn, drinkSoon, colIndex, rackOrderFromEntrance } from './lib.js';
 import { getApiKey } from './scan.js';
 import { markHand } from './autofill.js';
 import { copiesInfo, lastBackupText, storageLine, storageProtected } from './backup.js';
@@ -75,8 +75,6 @@ export function showInventory(filter = '') {
 }
 /** Réglage du rangement : pour chaque casier, type de rangement, colonnes et rangées. */
 export function showConfig(focus = null) {
-  // Pas de 10 cm vers le mur de droite pour qui entre : vers le casier D si l'entrée est devant, vers G si elle est au fond
-  const towardRight = config.entree === 'fond' ? -0.1 : 0.1;
   const block = (k) => {
     const r = rk[k], lim = rackLimits(k, r.style);
     return `<fieldset class="rackcfg" data-rack="${k}"${focus === k ? ' id="cfgFocus"' : ''}><legend>${rackName(k)}</legend>
@@ -88,10 +86,6 @@ export function showConfig(focus = null) {
         <label><span data-lab="cols">Colonnes (max ${lim.cols})</span><input name="${k}_cols" value="${r.cols}" inputmode="numeric" pattern="[0-9]*"></label>
         <label><span data-lab="rows">Rangées (max ${lim.rows})</span><input name="${k}_rows" value="${r.rows}" inputmode="numeric" pattern="[0-9]*"></label>
       </div>
-      <div class="field">Position dans la cave
-        <div class="shift"><button type="button" class="btn" data-shift="${k}_z" data-step="0.1">▲ Vers le devant</button>
-          <button type="button" class="btn" data-shift="${k}_z" data-step="-0.1">▼ Vers le fond</button></div>
-        <input type="hidden" name="${k}_z" value="${r.z || 0}" data-max="${RACK_Z_MAX}"><p class="size" data-shift-text="${k}_z">${zText(r.z || 0)}</p></div>
       <div class="btns"><button type="button" class="btn" data-act="rack-tools" data-rack="${k}">Gérer (vider…)</button>
         ${r.style === 'cases' ? `<button type="button" class="btn" data-act="adjust" data-rack="${k}">Ajuster les séparations</button>` : ''}</div></fieldset>`;
   };
@@ -100,37 +94,19 @@ export function showConfig(focus = null) {
     <form id="configForm">
       <fieldset class="rackcfg"><legend>Disposition de la cave</legend>
         <label>Texte écrit au sol, devant l'entrée<input name="nom" value="${esc(config.nom)}" maxlength="40" placeholder="La Cave de Verdelot"></label>
-        <div class="field">Entrée
-          <div class="chips">${[['avant', 'Devant'], ['fond', 'Au fond']].map(([v, t]) => `<button type="button" class="chip${(config.entree || 'avant') === v ? ' on' : ''}" data-entree="${v}">${t}</button>`).join('')}</div>
-          <input type="hidden" name="entree" value="${config.entree || 'avant'}">
-          <p class="help small">La colonne 1 de chaque casier est toujours la plus proche de l'entrée : les numéros s'inversent si l'entrée change de bout, les bouteilles ne bougent pas.</p></div>
-        <div class="field">Îlot central
-          <div class="shift"><button type="button" class="btn" data-shift="ilotX" data-step="${-towardRight}">◀ Vers le mur gauche</button>
-            <button type="button" class="btn" data-shift="ilotX" data-step="${towardRight}">Vers le mur droit ▶</button></div>
-          <input type="hidden" name="ilotX" value="${config.ilotX || 0}" data-max="${ILOT_X_MAX}"><p class="size" data-shift-text="ilotX">${xText(config.ilotX || 0)}</p></div>
+        <p class="help">${esc(layoutSummary())}</p>
+        <div class="btns"><button type="button" class="btn primary block" data-act="layout">Changer la disposition</button></div>
+        <p class="help small">Sur la maquette : l'entrée (devant ou au fond), la place de chaque casier et celle de l'îlot, en voyant le résultat tout de suite. Les bouteilles suivent toujours leur casier.</p>
       </fieldset>
       ${rackOrderFromEntrance(config.entree).map(block).join('')}
       <div class="btns"><button type="button" class="btn" data-act="menu">Annuler</button><button type="submit" class="btn primary">Appliquer</button></div>
     </form>`, true);
   $('cfgFocus')?.scrollIntoView({ block: 'start' });
 }
-/** Position d'un casier le long de la cave (z en mètres, positif = vers le devant), en mots. */
-const zText = (z) => (Math.abs(z) < 0.005 ? 'Au milieu de la cave' : `Décalé de ${Math.round(Math.abs(z) * 100)} cm vers ${z > 0 ? 'le devant' : 'le fond'}`);
-/** Position de l'îlot entre les deux murs (x en mètres, positif = vers le casier de clé D), en mots vus depuis l'entrée. */
-const xText = (x) => (Math.abs(x) < 0.005 ? 'Au centre, entre les deux murs' : `Décalé de ${Math.round(Math.abs(x) * 100)} cm vers le ${rackName(x > 0 ? 'D' : 'G').toLowerCase()}`);
-/** Boutons ◀ ▶ / ▲ ▼ du réglage : décale d'un pas (10 cm), sans dépasser la limite, et met le texte à jour. */
-export function shiftLayout(btn) {
-  const form = $('configForm'), name = btn.dataset.shift, el = form?.elements[name]; if (!el) return;
-  const max = Number(el.dataset.max) || 0, v = Math.round(clamp((Number(el.value) || 0) + Number(btn.dataset.step), -max, max) * 100) / 100;
-  if (v === Number(el.value)) return toast('C\'est la limite de ce côté');
-  el.value = v;
-  form.querySelector(`[data-shift-text="${name}"]`).textContent = name === 'ilotX' ? xText(v) : zText(v);
-}
-/** Choix de l'entrée (devant ou au fond) dans le réglage. */
-export function pickEntree(chip) {
-  const form = $('configForm'); if (!form) return;
-  form.querySelectorAll('[data-entree]').forEach((c) => c.classList.toggle('on', c === chip));
-  form.elements.entree.value = chip.dataset.entree;
+/** Disposition enregistrée, en une phrase (« Entrée devant · îlot au centre · 1 casier décalé »). */
+function layoutSummary() {
+  const moved = RACK_ORDER.filter((k) => rk[k].z).length, x = config.ilotX || 0;
+  return `Entrée ${config.entree === 'fond' ? 'au fond' : 'devant'} · îlot ${Math.abs(x) < 0.005 ? 'au centre' : `décalé de ${Math.round(Math.abs(x) * 100)} cm`} · ${moved ? `${moved} casier${moved > 1 ? 's' : ''} décalé${moved > 1 ? 's' : ''}` : 'casiers au milieu de la cave'}`;
 }
 /** « Longueur ≈ 3,6 m · hauteur ≈ 1,9 m » pour un casier. */
 function sizeText(style, cols, rows, k = null) {
