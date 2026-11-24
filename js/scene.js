@@ -386,7 +386,7 @@ function measureFreeArea() {
   // En haut : la barre de recherche, ou le bandeau « Changer la disposition » quand il la remplace
   const bar = $('layoutBar'), h = window.innerHeight, top = (bar && !bar.hidden ? bar : $('topbar')).getBoundingClientRect().bottom + 8;
   // (offsetParent est toujours nul pour un élément « fixed » : on teste la présence à l'écran avec getClientRects)
-  const lows = ['nav', 'hint'].map((id) => $(id)).filter((el) => el && !el.hidden && el.getClientRects().length && el.textContent.trim())
+  const lows = ['nav', 'hint', 'layoutActions'].map((id) => $(id)).filter((el) => el && !el.hidden && el.getClientRects().length && el.textContent.trim())
     .map((el) => el.getBoundingClientRect().top).filter((y) => y > h / 2);
   freeArea = { top, bottom: h - (lows.length ? Math.min(...lows) - 8 : h) };
 }
@@ -417,7 +417,8 @@ export function clampView() {
 }
 function computeGoal() {
   if (view.mode === 'overview') {
-    const d = fitDist() * view.zoom;
+    // Disposition : la maquette entière doit tenir entre le bandeau et les boutons du bas (elle occupe ≈ 55 % de la hauteur)
+    const d = fitDist() * view.zoom * (layoutMode ? Math.max(1, 0.55 / usableRatio()) : 1);
     goalTgt.set(0, 0.9, 0);
     goalPos.set(Math.sin(view.az) * Math.cos(view.el), Math.sin(view.el), Math.cos(view.az) * Math.cos(view.el)).multiplyScalar(d).add(goalTgt);
   } else {
@@ -629,7 +630,7 @@ export function startLayout() {
   if (layoutMode) return;
   layoutMode = { before: copyLayout(shown), sel: null };
   showOverview();
-  document.body.classList.add('adjusting', 'laying'); $('layoutBar').hidden = false; paintLayout(); applyViewOffset();
+  document.body.classList.add('adjusting', 'laying'); $('layoutBar').hidden = false; $('layoutActions').hidden = false; paintLayout(); applyViewOffset();
 }
 /** Casier touché sur la maquette pendant le réglage : il devient le casier choisi (en or). */
 export function layoutPick(k) { if (layoutMode && racks[k]) { layoutMode.sel = k; paintLayout(); } }
@@ -668,16 +669,16 @@ export function endLayout(save) {
   Object.assign(shown, copyLayout(before));
   if (turned) view.az += Math.PI;
   layoutMode = null; paintLayout();
-  document.body.classList.remove('adjusting', 'laying'); $('layoutBar').hidden = true; applyViewOffset();
+  document.body.classList.remove('adjusting', 'laying'); $('layoutBar').hidden = true; $('layoutActions').hidden = true; applyViewOffset();
   redrawLayout(); if (turned) relabel();
 }
 $('layoutBar').addEventListener('click', (e) => {
   const b = e.target.closest('button'); if (!b) return;
   if (b.dataset.lentree) layoutEntree(b.dataset.lentree);
   else if (b.dataset.lstep) layoutStep(b.dataset.lstep, Number(b.dataset.dir));
-  else if (b.id === 'layoutDone') endLayout(true);
-  else if (b.id === 'layoutCancel') endLayout(false);
 });
+$('layoutDone').onclick = () => endLayout(true);
+$('layoutCancel').onclick = () => endLayout(false);
 /** Point du doigt dans le repère du casier (ou null hors du casier). */
 export function rackPoint(k, cx, cy) {
   ndc.set((cx / window.innerWidth) * 2 - 1, -(cy / window.innerHeight) * 2 + 1);

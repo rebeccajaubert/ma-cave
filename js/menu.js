@@ -90,7 +90,7 @@ export function showConfig(focus = null) {
         ${r.style === 'cases' ? `<button type="button" class="btn" data-act="adjust" data-rack="${k}">Ajuster les séparations</button>` : ''}</div></fieldset>`;
   };
   openSheet('Rangement de la cave', `
-    <p class="help">Placez l'entrée, écrivez le texte du sol, puis réglez chaque casier : type de rangement, nombre de <b>colonnes</b> (en longueur, depuis l'entrée) et de <b>rangées</b> (en hauteur), et sa position dans la cave. La maquette s'adapte quand vous touchez « Appliquer ». Les bouteilles suivent toujours leur casier.</p>
+    <p class="help">Écrivez le texte du sol et changez la disposition (entrée, place des casiers) directement sur la maquette. Puis, pour chaque casier : type de rangement, nombre de <b>colonnes</b> (en longueur, depuis l'entrée) et de <b>rangées</b> (en hauteur), appliqués avec « Appliquer ». Les bouteilles suivent toujours leur casier.</p>
     <form id="configForm">
       <fieldset class="rackcfg"><legend>Disposition de la cave</legend>
         <label>Texte écrit au sol, devant l'entrée<input name="nom" value="${esc(config.nom)}" maxlength="40" placeholder="La Cave de Verdelot"></label>
