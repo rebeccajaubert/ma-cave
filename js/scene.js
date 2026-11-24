@@ -602,12 +602,13 @@ $('adjustCancel').onclick = () => endAdjust(false);
 const GOLD = 0xd8c48a;
 const copyLayout = (l) => ({ entree: l.entree, ilotX: l.ilotX, z: { ...l.z } });
 /** Redessine la cave et replace les casiers après un changement de disposition. */
+let drawnEntree = shown.entree;   // entrée avec laquelle la cave a été dessinée en dernier
 function redrawLayout() {
+  // La cave (sol, voûte, texte) n'est redessinée que si sa longueur ou son entrée change ; les casiers sont juste
+  // replacés (leurs bouteilles et anneaux sont dans leur groupe et les suivent)
   const len = lengthNow();
-  if (Math.abs(len - L) > 1e-9) L = len;
-  buildCave();
+  if (Math.abs(len - L) > 1e-9 || drawnEntree !== shown.entree) { L = len; drawnEntree = shown.entree; buildCave(); }
   for (const k of RACK_ORDER) placeRack(k);
-  rebuildRings();
 }
 /** Noms des casiers vus depuis l'entrée (gauche et droite s'échangent au fond), sur la maquette et dans la barre du bas. */
 function relabel() {

@@ -373,7 +373,13 @@ $('sheetBody').addEventListener('click', async (e) => {
   else if (act === 'copy' || act === 'move') startMode(act, b);
   else if (act === 'inventory') showInventory();
   else if (act === 'config') showConfig();
-  else if (act === 'layout') { closeSheet(); startLayout(); }
+  else if (act === 'layout') {
+    // Changements de cet écran pas encore appliqués (texte au sol, types, dimensions) : on prévient avant de les perdre
+    const f = $('configForm'), changed = f && ((f.elements.nom.value.trim() || config.nom) !== config.nom
+      || RACK_ORDER.some((k) => ['style', 'cols', 'rows'].some((x) => String(f.elements[`${k}_${x}`]?.value ?? '') !== String(rk[k][x]))));
+    if (changed && !await ask('Vos changements de cet écran (texte au sol, rangement des casiers) ne sont pas encore appliqués. Les abandonner pour changer la disposition ?', 'Les abandonner', 'Rester ici')) return;
+    endMode(); closeSheet(); startLayout();
+  }
   else if (act === 'export') exportData();
   else if (act === 'import') $('importInput').click();
   else if (act === 'snapshots') showCopies();

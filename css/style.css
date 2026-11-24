@@ -195,6 +195,8 @@ body.adjusting #adjustBar { top: calc(var(--sat) + 12px); }
 #layoutActions button { flex: 1; min-height: 56px; border-radius: 14px; font-size: 18px; font-weight: 700; background: #fff; color: var(--navy); border: 2px solid #d8c48a; }
 #layoutActions #layoutDone { background: #e0b84a; color: var(--navy); border-color: #e0b84a; }   /* or : bien visible sur le fond sombre */
 body.laying #nav { display: none; }
+/* Le bandeau « nouvelle version » couvrirait les commandes : il revient après Annuler ou Enregistrer */
+body.laying #updateBar { display: none; }
 
 /* Remplir automatiquement : deux gros boutons côte à côte (photo, voix) */
 .autofill { display: grid; grid-template-columns: repeat(auto-fit, minmax(130px, 1fr)); gap: 10px; margin: 6px 0 4px; }
