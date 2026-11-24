@@ -90,3 +90,7 @@ test('layoutProblem : dit quelle limite est atteinte', () => {
   assert.equal(layoutProblem(x({ G: 1.2 })), 'passage');
   assert.equal(layoutProblem(x({ IG: 0.3 })), 'ilot');
 });
+test('normalizeConfig : un mur ne peut pas être enregistré dans la voûte (G.x ≥ 0, D.x ≤ 0)', () => {
+  const c = normalizeConfig({ rev: 3, racks: { G: { style: 'cases', cols: 6, rows: 5, x: -0.3 }, D: { style: 'metal', cols: 36, rows: 15, x: 0.4 } } });
+  assert.equal(c.racks.G.x, undefined); assert.equal(c.racks.D.x, undefined);
+});

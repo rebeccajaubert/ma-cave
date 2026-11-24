@@ -623,6 +623,8 @@ const HELP = {
 /** Où en est le casier choisi, dit depuis l'entrée (« 20 cm plus près de l'entrée · 10 cm vers la droite »). */
 function whereText(sel) {
   const k = targets(sel)[0]; if (!k) return '';
+  // Tout l'îlot alors que ses deux côtés ont été déplacés séparément : on le dit plutôt que de donner un chiffre faux
+  if (sel === 'ILOT' && (rackZ('IG') !== rackZ('ID') || (shown.x.IG || 0) !== (shown.x.ID || 0))) return 'Tout l\'îlot (ses deux côtés ne sont pas au même endroit)';
   const toEntry = rackZ(k) * entrySign(), side = (shown.x[k] || 0) * entrySign();
   const along = toEntry ? `${Math.round(Math.abs(toEntry) * 100)} cm plus ${toEntry > 0 ? 'près de' : 'loin de'} l'entrée` : 'au milieu de la cave';
   // Un mur ne peut que s'avancer vers le centre (il ne recule pas dans la voûte) : on le dit ainsi
@@ -661,7 +663,7 @@ export function layoutPick(k) {
   const ok = lm.kind === 'murs' ? ['G', 'D'].includes(k) : lm.kind === 'ilot' ? ['IG', 'ID', 'ILOT'].includes(k) : false;
   if (ok) { lm.sel = k; paintLayout(); }
 }
-const LIMIT_MSG = { voute: 'Un mur ne peut pas aller plus loin dans la voûte', passage: 'Il faut garder au moins 60 cm de passage', ilot: 'Les deux côtés de l\'îlot se toucheraient' };
+const LIMIT_MSG = { voute: 'Un mur ne peut pas aller plus loin dans la voûte', passage: 'Il faut garder au moins 60 cm de passage', ilot: 'Les deux côtés de l\'îlot se chevaucheraient' };
 /**
  * Un pas de 10 cm, toujours dit depuis l'entrée : `z` rapproche de l'entrée (dir +1) ou en éloigne ; `x` déplace vers
  * la droite (dir +1) ou la gauche de qui entre. Entrée au fond : les deux sens s'inversent dans les coordonnées de la
@@ -677,7 +679,8 @@ export function layoutStep(axis, dir) {
     ks.forEach((k, i) => { shown.z[k] = next[i]; });
   } else {
     const x = { ...shown.x }; for (const k of ks) x[k] = stepOffset(x[k] || 0, step, RACK_X_MAX);
-    const pb = layoutProblem(x); if (pb) return toast(LIMIT_MSG[pb]);
+    // Refusé seulement si le pas crée un problème : un réglage déjà hors limites (sauvegarde ancienne) peut être réparé
+    const pb = layoutProblem(x); if (pb && !layoutProblem(shown.x)) return toast(LIMIT_MSG[pb]);
     if (ks.every((k) => x[k] === (shown.x[k] || 0))) return toast('C\'est la limite de ce côté');
     shown.x = x;
   }

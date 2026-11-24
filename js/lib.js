@@ -81,7 +81,7 @@ export const DEFAULT_CONFIG = {
  * Remet une configuration au format actuel ({ nom, racks: { G: { style, cols, rows }, … } }), dans les limites.
  * Accepte les anciens formats : v1 ({ racks } sans type), v3 ({ cols, rowsMur, rowsIlot }).
  */
-/** Décalage maximal d'un casier le long de la cave, et de l'îlot vers un mur (garde 60 cm de passage), en mètres. */
+/** Décalage maximal d'un casier le long de la cave (m) ; ILOT_X_MAX ne sert plus qu'à lire l'ancien `ilotX` (version non publiée). */
 export const RACK_Z_MAX = 4, ILOT_X_MAX = 1.1;
 /** Décalage de côté maximal d'un casier (m) : borne grossière, les vraies limites sont celles de `layoutOk`. */
 export const RACK_X_MAX = 2.2;
@@ -115,7 +115,8 @@ export function normalizeConfig(c) {
     // Décalage de côté (m, positif = vers le mur droit vu de devant). L'ancien `ilotX` (version non publiée, l'îlot
     // en un seul bloc) est reporté sur les deux côtés de l'îlot qui n'ont pas encore leur propre décalage.
     const island = k === 'IG' || k === 'ID';
-    const x = r.x !== undefined ? offset(r.x, RACK_X_MAX) : island ? offset(c.ilotX, ILOT_X_MAX) : 0;
+    let x = r.x !== undefined ? offset(r.x, RACK_X_MAX) : island ? offset(c.ilotX, ILOT_X_MAX) : 0;
+    if ((k === 'G' && x < 0) || (k === 'D' && x > 0)) x = 0;   // un mur ne recule jamais dans la voûte
     if (x) out.racks[k].x = x;
     // Cases maçonnées : largeur de chaque colonne et hauteur de chaque rangée (séparations réglées à la main).
     if (style === 'cases') {
@@ -686,8 +687,8 @@ export const rackOrderFromEntrance = (entree) => ['G', 'IG', 'ID', 'D'].map((k) 
 export const stepOffset = (value, step, max) => Math.round(clamp((Number(value) || 0) + step, -max, max) * 100) / 100 || 0;
 
 /**
- * Réglage complet après un réglage de disposition en direct : seuls l'entrée, la position de l'îlot et celle de chaque
- * casier changent ; nom, types, dimensions et séparations restent tels quels. Passe par `normalizeConfig` (bornes, et
+ * Réglage complet après un réglage de disposition en direct : seuls l'entrée et le décalage x / z de chaque casier
+ * changent ; nom, types, dimensions et séparations restent tels quels. Passe par `normalizeConfig` (bornes, et
  * décalages nuls non écrits).
  * @param {object} config réglage actuel (normalisé)
  * @param {{entree: string, x: Object<string, number>, z: Object<string, number>}} layout disposition choisie
