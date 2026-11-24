@@ -10,6 +10,9 @@ Format inspiré de [Keep a Changelog](https://keepachangelog.com/fr/1.1.0/), ver
 - Les bouteilles suivent toujours leur casier. La colonne 1 reste la plus proche de l'entrée : si l'entrée change de bout, les **numéros** de colonne s'inversent partout (fiche, liste, « Vider une colonne », séparations), les bouteilles ne bougent pas. De même, « gauche » et « droite » se disent toujours pour qui entre : avec l'entrée au fond, les noms des casiers et l'ordre de la barre du bas s'échangent.
 - **Déplacer toute une case** : dans la fiche d'une case maçonnée, « Déplacer cette case », puis toucher la case d'arrivée. Toutes les bouteilles y vont, dans le même ordre. Si la case d'arrivée contient déjà des bouteilles, l'app demande : « Empiler » (par-dessus, seulement s'il y a assez de place), « Échanger les deux cases » ou « Annuler ». Tout est enregistré d'un coup (jamais à moitié), et « Annuler » remet les deux cases comme avant, tant qu'aucune n'a changé.
 
+### Corrigé
+- Toucher deux fois de suite un bouton (▲ ▼ ◀ ▶ du rangement, − / + du nombre de bouteilles) ne fait plus zoomer la page dans Safari.
+
 ### Technique
 - **Code réorganisé**, sans changement visible : le code est rangé dans `js/` (l'ancien `app.js` de 2 100 lignes est découpé en modules : scène 3D, gestes, fiche, photo et voix, recherche, menu, sauvegardes…) et la feuille de style dans `css/`. Carte des modules en tête de `js/util.js`.
 - De petits fichiers relais restent aux anciennes adresses pour qu'un téléphone encore en 1.0.0 puisse se mettre à jour (y compris avec « Mettre à jour l'application »).

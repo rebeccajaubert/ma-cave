@@ -6,6 +6,10 @@
 }
 [hidden] { display: none !important; }
 * { box-sizing: border-box; -webkit-tap-highlight-color: transparent; }
+/* Pas de zoom de Safari sur un double appui : les boutons ▲ ▼ ◀ ▶ et − / + se touchent plusieurs fois de suite.
+   (iOS ignore « user-scalable=no » ; « manipulation » garde le défilement au doigt. Posé sur chaque élément, car un
+   ancêtre ne compte que jusqu'au premier bloc qui défile, comme la fiche. La maquette 3D garde « none », plus fort.) */
+body, body * { touch-action: manipulation; }
 html, body { margin: 0; height: 100%; overflow: hidden; background: var(--bg); color: var(--text);
   font-family: -apple-system, BlinkMacSystemFont, "Helvetica Neue", sans-serif; font-size: 17px;
   overscroll-behavior: none; -webkit-user-select: none; user-select: none; }
