@@ -713,9 +713,38 @@ export const layoutOk = (x) => layoutProblem(x) === null;
  * @returns {null|'voute'|'passage'|'ilot'}
  */
 export function layoutProblem(x) {
-  const e = 1e-9, g = x.G || 0, ig = x.IG || 0, id = x.ID || 0, d = x.D || 0;
-  if (g < -e || d > e) return 'voute';
-  if (ig - g < -1.1 - e || d - id < -1.1 - e) return 'passage';
-  if (ig - id > 0.2 + e) return 'ilot';
-  return null;
+  const m = layoutMargins(x), i = m.findIndex((v) => v < -1e-9);
+  return i < 0 ? null : MARGIN_KIND[i];
+}
+const MARGIN_KIND = ['voute', 'voute', 'passage', 'passage', 'ilot'];
+/**
+ * Marges restantes avant chaque limite de côté (m ; négative = limite dépassée), dans l'ordre : mur gauche / mur droit
+ * contre la voûte, passage à gauche / à droite (au-delà de 60 cm), écart entre les deux côtés de l'îlot.
+ * @param {{G: number, IG: number, ID: number, D: number}} x
+ */
+export function layoutMargins(x) {
+  const g = x.G || 0, ig = x.IG || 0, id = x.ID || 0, d = x.D || 0;
+  return [g, -d, ig - g + 1.1, d - id + 1.1, 0.2 - (ig - id)];
+}
+/**
+ * Un pas de côté est-il permis ? Aucune limite ne doit être dépassée, sauf une limite déjà dépassée avant ce pas
+ * (réglage ancien ou restauré) et que le pas n'aggrave pas : on peut ainsi réparer, jamais empirer.
+ * @returns {null|'voute'|'passage'|'ilot'} la limite que le pas dépasserait ou aggraverait, ou null
+ */
+export function stepProblem(before, after) {
+  const a = layoutMargins(before), b = layoutMargins(after);
+  const i = b.findIndex((v, j) => v < -1e-9 && v < a[j] - 1e-9);
+  return i < 0 ? null : MARGIN_KIND[i];
+}
+
+/**
+ * Hauteur du petit mur droit sous la voûte, pour que la voûte passe au-dessus de tous les casiers (10 cm de marge), où
+ * qu'ils soient : un casier haut rapproché d'un mur (îlot décalé) relève la voûte. Jamais moins de 30 cm.
+ * @param {number} R rayon de la voûte (m)
+ * @param {{x: number, top: number}[]} points distance au centre de la face de chaque casier et hauteur de son sommet (m)
+ */
+export function straightWallHeight(R, points) {
+  let h = 0.3;
+  for (const { x, top } of points) h = Math.max(h, top + 0.1 - Math.sqrt(Math.max(0, R * R - x * x)));
+  return h;
 }

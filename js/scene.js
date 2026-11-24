@@ -1,5 +1,5 @@
 // Scène 3D (Three.js) : cave, casiers, bouteilles, anneaux, caméra, bouteille en gros plan, réglage des séparations, boucle d'animation. Ne dépend que des données et des outils.
-import { rackSizes, caveLength, rackLabel, mirrorRack, stepOffset, layoutConfig, RACK_Z_MAX, RACK_X_MAX, layoutProblem, RACK_ORDER, STYLES, rackGrid, cellLayout, casePlaces, parseId, BOTTLE_D, slotId, qty, clamp, normalizeConfig, CONFIG_REV, moveSeparator } from './lib.js';
+import { rackSizes, caveLength, rackLabel, mirrorRack, straightWallHeight, stepProblem, stepOffset, layoutConfig, RACK_Z_MAX, RACK_X_MAX, RACK_ORDER, STYLES, rackGrid, cellLayout, casePlaces, parseId, BOTTLE_D, slotId, qty, clamp, normalizeConfig, CONFIG_REV, moveSeparator } from './lib.js';
 import * as THREE from '../vendor/three.module.min.js';
 import { CONFIG_KEY, UNKNOWN_GLASS, bottleAt, colNo, config, records, saved, typeOf } from './data.js';
 import { $, toast } from './util.js';
@@ -28,7 +28,11 @@ const entrySign = () => (shown.entree === 'fond' ? -1 : 1);   // côté de l'ent
 const lengthNow = () => caveLength(RACK_ORDER.map((k) => ({ W: dims[k].W, z: rackZ(k), island: k === 'IG' || k === 'ID' })));
 let L = lengthNow();
 // Petit mur droit sous la voûte : rehaussé si les casiers muraux sont hauts, pour qu'ils restent sous la voûte.
-const WALL_H = Math.max(0.3, BASE + Math.max(dims.G.H, dims.D.H) + 0.1 - Math.sqrt(R * R - RACK_FRONT_X * RACK_FRONT_X));
+// Recalculée quand un casier bouge : un casier haut rapproché d'un mur (îlot décalé) relève la voûte au-dessus de lui.
+const wallHeight = () => straightWallHeight(R, RACK_ORDER.map((k) => ({
+  x: Math.abs(rackX(k)), top: BASE + dims[k].H + (k === 'IG' || k === 'ID' ? 0.04 : 0),   // face de chaque casier, et son sommet
+})));
+let WALL_H = wallHeight();
 
 // ---------- Palette « plan d'architecte » ----------
 const C = { fond: 0x0f2a4d, trait: 0x9cc4ee, casier: 0xc9d6e6, arete: 0x24456f, sel: 0x0b1f3a, trouve: 0xff7a00 };
@@ -605,7 +609,8 @@ let drawnEntree = shown.entree;   // entrée avec laquelle la cave a été dessi
 /** Redessine la cave si sa longueur ou son entrée a changé, et replace les casiers (leurs bouteilles et anneaux suivent). */
 function redrawLayout() {
   const len = lengthNow();
-  if (Math.abs(len - L) > 1e-9 || drawnEntree !== shown.entree) { L = len; drawnEntree = shown.entree; buildCave(); }
+  const wh = wallHeight();
+  if (Math.abs(len - L) > 1e-9 || Math.abs(wh - WALL_H) > 1e-9 || drawnEntree !== shown.entree) { L = len; WALL_H = wh; drawnEntree = shown.entree; buildCave(); }
   for (const k of RACK_ORDER) placeRack(k);
 }
 /** Noms des casiers vus depuis l'entrée (gauche et droite s'échangent au fond), sur la maquette et dans la barre du bas. */
@@ -679,8 +684,8 @@ export function layoutStep(axis, dir) {
     ks.forEach((k, i) => { shown.z[k] = next[i]; });
   } else {
     const x = { ...shown.x }; for (const k of ks) x[k] = stepOffset(x[k] || 0, step, RACK_X_MAX);
-    // Refusé seulement si le pas crée un problème : un réglage déjà hors limites (sauvegarde ancienne) peut être réparé
-    const pb = layoutProblem(x); if (pb && !layoutProblem(shown.x)) return toast(LIMIT_MSG[pb]);
+    // Refusé s'il dépasse une limite ou aggrave une limite déjà dépassée (réglage ancien ou restauré : on peut le réparer)
+    const pb = stepProblem(shown.x, x); if (pb) return toast(LIMIT_MSG[pb]);
     if (ks.every((k) => x[k] === (shown.x[k] || 0))) return toast('C\'est la limite de ce côté');
     shown.x = x;
   }

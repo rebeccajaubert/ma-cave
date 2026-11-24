@@ -94,3 +94,25 @@ test('normalizeConfig : un mur ne peut pas être enregistré dans la voûte (G.x
   const c = normalizeConfig({ rev: 3, racks: { G: { style: 'cases', cols: 6, rows: 5, x: -0.3 }, D: { style: 'metal', cols: 36, rows: 15, x: 0.4 } } });
   assert.equal(c.racks.G.x, undefined); assert.equal(c.racks.D.x, undefined);
 });
+
+// ---------- Relecture finale : voûte au-dessus des casiers, pas qui aggravent une limite ----------
+import { straightWallHeight, stepProblem } from '../js/lib.js';
+test('straightWallHeight : la voûte passe toujours au-dessus des casiers, où qu\'ils soient', () => {
+  const R = 2.6;
+  // Murs à 2,2 m du centre, hauts de 1,9 m : hauteur du petit mur droit sous la voûte (formule d'avant)
+  const before = Math.max(0.3, 1.9 + 0.1 - Math.sqrt(R * R - 2.2 * 2.2));
+  assert.ok(Math.abs(straightWallHeight(R, [{ x: 2.2, top: 1.9 }]) - before) < 1e-9);
+  // Îlot haut de 2,56 m poussé contre un mur (face à 1,6 m du centre) : la voûte se relève pour le couvrir
+  const h = straightWallHeight(R, [{ x: 2.2, top: 1.2 }, { x: 1.6, top: 2.56 }]);
+  assert.ok(h + Math.sqrt(R * R - 1.6 * 1.6) >= 2.56 + 0.1 - 1e-9);
+  assert.equal(straightWallHeight(R, [{ x: 0.5, top: 0.5 }]), 0.3);   // jamais moins que 30 cm
+});
+test('stepProblem : un pas ne peut aggraver aucune limite, mais peut réparer un réglage déjà hors limites', () => {
+  const x = (o) => ({ G: 0, IG: 0, ID: 0, D: 0, ...o });
+  assert.equal(stepProblem(x({}), x({ G: 0.1 })), null);
+  assert.equal(stepProblem(x({ G: 1.1 }), x({ G: 1.2 })), 'passage');          // passage sous 60 cm : refusé
+  assert.equal(stepProblem(x({ G: 1.3 }), x({ G: 1.2 })), null);               // déjà trop étroit : élargir est permis
+  assert.equal(stepProblem(x({ G: 1.3 }), x({ G: 1.4 })), 'passage');          // le rétrécir encore : refusé
+  assert.equal(stepProblem(x({ G: 1.3 }), x({ G: 1.3, IG: 0.3 })), 'ilot');   // créer un chevauchement : refusé
+  assert.equal(stepProblem(x({}), x({ D: 0.1 })), 'voute');
+});
