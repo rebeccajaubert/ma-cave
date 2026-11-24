@@ -383,7 +383,8 @@ export const dFor = (width) => (width + 0.35) / 2 / tanH();                     
 // et de la barre du bas (mesurée sur la page, donc juste sur tous les iPhone).
 let freeArea = { top: 0, bottom: 0 };
 function measureFreeArea() {
-  const h = window.innerHeight, top = $('topbar').getBoundingClientRect().bottom + 8;
+  // En haut : la barre de recherche, ou le bandeau « Changer la disposition » quand il la remplace
+  const bar = $('layoutBar'), h = window.innerHeight, top = (bar && !bar.hidden ? bar : $('topbar')).getBoundingClientRect().bottom + 8;
   // (offsetParent est toujours nul pour un élément « fixed » : on teste la présence à l'écran avec getClientRects)
   const lows = ['nav', 'hint'].map((id) => $(id)).filter((el) => el && !el.hidden && el.getClientRects().length && el.textContent.trim())
     .map((el) => el.getBoundingClientRect().top).filter((y) => y > h / 2);
@@ -391,10 +392,13 @@ function measureFreeArea() {
 }
 /** Part de la hauteur de l'écran où la maquette est visible (le reste est couvert par les boutons). */
 const usableRatio = () => clamp((window.innerHeight - freeArea.top - freeArea.bottom) / window.innerHeight, 0.4, 1);
+// Réglage « Changer la disposition » en cours (voir plus bas) : déclaré ici, avant les fonctions de vue qui le lisent
+export let layoutMode = null;   // { before, sel } pendant le réglage
 /** En vue casier, recentre l'image dans la partie libre de l'écran, pour que rien ne soit caché sous les boutons. */
 function applyViewOffset() {
   measureFreeArea();
-  const w = window.innerWidth, h = window.innerHeight, shift = view.mode === 'rack' ? (freeArea.bottom - freeArea.top) / 2 : 0;
+  // Vue casier, ou vue d'ensemble pendant « Changer la disposition » (le bandeau couvre le haut de l'écran)
+  const w = window.innerWidth, h = window.innerHeight, shift = view.mode === 'rack' || layoutMode ? (freeArea.bottom - freeArea.top) / 2 : 0;
   if (shift) camera.setViewOffset(w, h, 0, shift, w, h); else camera.clearViewOffset();
 }
 window.addEventListener('resize', () => { applyViewOffset(); clampView(); });   // rotation : la partie libre change
@@ -594,7 +598,6 @@ $('adjustCancel').onclick = () => endAdjust(false);
 // Copie de travail dans `shown` : chaque appui se voit tout de suite ; « Enregistrer » écrit tout le réglage d'un coup,
 // « Annuler » (ou quitter le mode) remet la disposition d'avant. Aucune fiche n'est touchée : les bouteilles sont
 // dessinées dans le groupe de leur casier et le suivent.
-export let layoutMode = null;   // { before, sel } pendant le réglage
 const GOLD = 0xd8c48a;
 const copyLayout = (l) => ({ entree: l.entree, ilotX: l.ilotX, z: { ...l.z } });
 /** Redessine la cave et replace les casiers après un changement de disposition. */
@@ -613,7 +616,9 @@ function relabel() {
 function paintLayout() {
   for (const k of RACK_ORDER) racks[k].body?.material.color.setHex(layoutMode?.sel === k ? GOLD : C.casier);
   const k = layoutMode?.sel;
-  $('layoutText').textContent = k ? `${shortName(k)} : ${rackZ(k) ? `décalé de ${Math.round(Math.abs(rackZ(k)) * 100)} cm vers ${rackZ(k) > 0 ? 'le devant' : 'le fond'}` : 'au milieu de la cave'}`
+  // Décalage dit par rapport à l'entrée (devant ou au fond selon le réglage), comme on le voit sur la maquette
+  const toEntry = k ? rackZ(k) * entrySign() : 0;
+  $('layoutText').textContent = k ? `${shortName(k)} : ${toEntry ? `${Math.round(Math.abs(toEntry) * 100)} cm ${toEntry > 0 ? 'plus près de l\'entrée' : 'plus loin de l\'entrée'}` : 'au milieu de la cave'}`
     : 'Touchez un casier pour le choisir, puis ▲ ▼ pour le déplacer.';
   document.querySelectorAll('#layoutBar [data-lentree]').forEach((b) => b.classList.toggle('on', b.dataset.lentree === shown.entree));
   document.querySelectorAll('#layoutBar [data-lstep="z"]').forEach((b) => { b.disabled = !k; });
@@ -624,19 +629,20 @@ export function startLayout() {
   if (layoutMode) return;
   layoutMode = { before: copyLayout(shown), sel: null };
   showOverview();
-  document.body.classList.add('adjusting', 'laying'); $('layoutBar').hidden = false; paintLayout();
+  document.body.classList.add('adjusting', 'laying'); $('layoutBar').hidden = false; paintLayout(); applyViewOffset();
 }
 /** Casier touché sur la maquette pendant le réglage : il devient le casier choisi (en or). */
 export function layoutPick(k) { if (layoutMode && racks[k]) { layoutMode.sel = k; paintLayout(); } }
 /**
- * Un pas de 10 cm : `z` déplace le casier choisi vers le devant (dir +1) ou le fond ; `ilotX` déplace l'îlot vers le
- * mur de droite (dir +1) ou de gauche, vus depuis l'entrée (au fond, la droite de qui entre est le côté des x négatifs).
+ * Un pas de 10 cm, toujours dit depuis l'entrée : `z` rapproche le casier choisi de l'entrée (dir +1) ou l'en éloigne ;
+ * `ilotX` déplace l'îlot vers le mur de droite (dir +1) ou de gauche de qui entre. Entrée au fond : les deux sens
+ * s'inversent dans les coordonnées de la cave (z positif = côté devant, x positif = côté du casier D).
  */
 export function layoutStep(kind, dir) {
   if (!layoutMode) return;
   if (kind === 'z') {
     const k = layoutMode.sel; if (!k) return toast('Touchez d\'abord un casier');
-    const v = stepOffset(rackZ(k), dir * 0.1, RACK_Z_MAX); if (v === rackZ(k)) return toast('C\'est la limite de ce côté');
+    const v = stepOffset(rackZ(k), dir * entrySign() * 0.1, RACK_Z_MAX); if (v === rackZ(k)) return toast('C\'est la limite de ce côté');
     shown.z[k] = v;
   } else {
     const v = stepOffset(shown.ilotX, dir * entrySign() * 0.1, ILOT_X_MAX); if (v === shown.ilotX) return toast('C\'est la limite de ce côté');
@@ -662,7 +668,7 @@ export function endLayout(save) {
   Object.assign(shown, copyLayout(before));
   if (turned) view.az += Math.PI;
   layoutMode = null; paintLayout();
-  document.body.classList.remove('adjusting', 'laying'); $('layoutBar').hidden = true;
+  document.body.classList.remove('adjusting', 'laying'); $('layoutBar').hidden = true; applyViewOffset();
   redrawLayout(); if (turned) relabel();
 }
 $('layoutBar').addEventListener('click', (e) => {
