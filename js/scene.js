@@ -1,5 +1,5 @@
 // Scène 3D (Three.js) : cave, casiers, bouteilles, anneaux, caméra, bouteille en gros plan, réglage des séparations, boucle d'animation. Ne dépend que des données et des outils.
-import { rackSizes, caveLength, rackLabel, stepOffset, layoutConfig, RACK_Z_MAX, RACK_X_MAX, layoutProblem, RACK_ORDER, STYLES, rackGrid, cellLayout, casePlaces, parseId, BOTTLE_D, slotId, qty, clamp, normalizeConfig, CONFIG_REV, moveSeparator } from './lib.js';
+import { rackSizes, caveLength, rackLabel, mirrorRack, stepOffset, layoutConfig, RACK_Z_MAX, RACK_X_MAX, layoutProblem, RACK_ORDER, STYLES, rackGrid, cellLayout, casePlaces, parseId, BOTTLE_D, slotId, qty, clamp, normalizeConfig, CONFIG_REV, moveSeparator } from './lib.js';
 import * as THREE from '../vendor/three.module.min.js';
 import { CONFIG_KEY, UNKNOWN_GLASS, bottleAt, colNo, config, records, saved, typeOf } from './data.js';
 import { $, toast } from './util.js';
@@ -638,12 +638,10 @@ function paintLayout() {
   // Seules les lignes utiles à ce sous-mode sont montrées
   document.querySelectorAll('#layoutBar [data-for]').forEach((row) => { row.hidden = !row.dataset.for.split(' ').includes(lm.kind); });
   document.querySelectorAll('#layoutBar [data-lentree]').forEach((b) => b.classList.toggle('on', b.dataset.lentree === shown.entree));
-  document.querySelectorAll('#layoutBar [data-lsel]').forEach((b) => {
-    const k = b.dataset.lsel;
-    b.classList.toggle('on', lm.sel === k);
-    // Noms vus depuis l'entrée ; pour l'îlot, « Côté gauche » / « Côté droit »
-    if (k !== 'ILOT') b.textContent = k === 'IG' || k === 'ID' ? rackLabel(k, shown.entree).replace('Îlot, côté', 'Côté') : shortName(k);
-  });
+  // Boutons « Mur gauche / Mur droit », « Côté gauche / Côté droit » : leur texte et leur place ne bougent pas, mais
+  // le casier qu'ils désignent est celui qui est à gauche (ou à droite) pour qui entre (au fond, G et D s'échangent)
+  document.querySelectorAll('#layoutBar [data-lside]').forEach((b) => { b.dataset.lsel = mirrorRack(b.dataset.lside, shown.entree); });
+  document.querySelectorAll('#layoutBar [data-lsel]').forEach((b) => b.classList.toggle('on', lm.sel === b.dataset.lsel));
   document.querySelectorAll('#layoutBar [data-lstep]').forEach((b) => { b.disabled = !lm.sel; });
 }
 /**
