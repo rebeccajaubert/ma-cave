@@ -29,9 +29,12 @@ const lengthNow = () => caveLength(RACK_ORDER.map((k) => ({ W: dims[k].W, z: rac
 let L = lengthNow();
 // Petit mur droit sous la voûte : rehaussé si les casiers muraux sont hauts, pour qu'ils restent sous la voûte.
 // Recalculée quand un casier bouge : un casier haut rapproché d'un mur (îlot décalé) relève la voûte au-dessus de lui.
-const wallHeight = () => straightWallHeight(R, RACK_ORDER.map((k) => ({
-  x: Math.abs(rackX(k)), top: BASE + dims[k].H + (k === 'IG' || k === 'ID' ? 0.04 : 0),   // face de chaque casier, et son sommet
-})));
+// Pour l'îlot, le point le plus proche de la voûte peut être le dos du meuble (îlot poussé vers un mur) : on prend le plus
+// éloigné du centre entre la face et le dos. Les murs gardent le calcul d'origine (leur face).
+const wallHeight = () => straightWallHeight(R, RACK_ORDER.map((k) => {
+  const island = k === 'IG' || k === 'ID', face = rackX(k), back = face + (k === 'IG' ? RACK_D : -RACK_D);
+  return { x: island ? Math.max(Math.abs(face), Math.abs(back)) : Math.abs(face), top: BASE + dims[k].H + (island ? 0.04 : 0) };
+}));
 let WALL_H = wallHeight();
 
 // ---------- Palette « plan d'architecte » ----------
