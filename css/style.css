@@ -6,6 +6,10 @@
 }
 [hidden] { display: none !important; }
 * { box-sizing: border-box; -webkit-tap-highlight-color: transparent; }
+/* Pas de zoom de Safari sur un double appui : les boutons ▲ ▼ ◀ ▶ et − / + se touchent plusieurs fois de suite.
+   (iOS ignore « user-scalable=no » ; « manipulation » garde le défilement au doigt. Posé sur chaque élément, car un
+   ancêtre ne compte que jusqu'au premier bloc qui défile, comme la fiche. La maquette 3D garde « none », plus fort.) */
+body, body * { touch-action: manipulation; }
 html, body { margin: 0; height: 100%; overflow: hidden; background: var(--bg); color: var(--text);
   font-family: -apple-system, BlinkMacSystemFont, "Helvetica Neue", sans-serif; font-size: 17px;
   overscroll-behavior: none; -webkit-user-select: none; user-select: none; }
@@ -176,6 +180,25 @@ body.adjusting #hint { display: none; }
 body.adjusting #topbar, body.adjusting #results { display: none; }
 body.adjusting #adjustBar { top: calc(var(--sat) + 12px); }
 
+/* « Changer la disposition » : même bandeau, avec les commandes ; boutons désactivés grisés, choix en cours en bleu nuit */
+#layoutBar { position: fixed; top: calc(var(--sat) + 8px); left: 10px; right: 10px; z-index: 7; display: flex; flex-direction: column; gap: 6px;
+  background: #fff4d6; color: #4a3500; border: 2px solid #e0a800; border-radius: 16px; padding: 8px 10px; font-size: 15px; line-height: 1.25; }
+#layoutBar .bannerRow { display: flex; gap: 8px; align-items: center; }
+#layoutBar .bannerRow[hidden] { display: none; }
+#layoutBar .lab { flex: 0 0 52px; font-weight: 700; }
+/* Message sur deux lignes réservées : le bandeau ne change pas de hauteur, les boutons ne bougent pas sous le doigt */
+#layoutText { min-height: 2.5em; display: flex; align-items: center; }
+#layoutBar button { flex: 1; border-radius: 12px; padding: 8px 10px; min-height: 44px; font-weight: 600; background: #fff; color: var(--navy); border: 1px solid #d8c48a; }
+#layoutBar button.on { background: var(--navy); color: #fff; border: 0; }
+#layoutBar button:disabled { opacity: .45; }
+/* Annuler / Enregistrer à la place de la barre du bas, pendant le réglage (on ne change pas de vue en plein réglage) */
+#layoutActions { position: fixed; left: 10px; right: 10px; bottom: calc(var(--sab, 0px) + 10px); z-index: 7; display: flex; gap: 10px; }
+#layoutActions button { flex: 1; min-height: 56px; border-radius: 14px; font-size: 18px; font-weight: 700; background: #fff; color: var(--navy); border: 2px solid #d8c48a; }
+#layoutActions #layoutDone { background: #e0b84a; color: var(--navy); border-color: #e0b84a; }   /* or : bien visible sur le fond sombre */
+body.laying #nav { display: none; }
+/* Le bandeau « nouvelle version » couvrirait les commandes : il revient après Annuler ou Enregistrer */
+body.laying #updateBar { display: none; }
+
 /* Remplir automatiquement : deux gros boutons côte à côte (photo, voix) */
 .autofill { display: grid; grid-template-columns: repeat(auto-fit, minmax(130px, 1fr)); gap: 10px; margin: 6px 0 4px; }
 .autofill .btn { min-height: 88px; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 4px; font-size: 17px; }
@@ -207,10 +230,8 @@ body.adjusting #adjustBar { top: calc(var(--sat) + 12px); }
 .cave-foot { text-align: center; color: #8fa3c0; font-size: 13px; margin: 20px 0 0; }
 #sheet.cave .btn { background: transparent; color: var(--cream); border-color: var(--gold); margin-top: 16px; }
 
-/* Rangement de la cave : boutons pour décaler un casier ou l'îlot (gros, côte à côte) */
-.shift { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; margin: 6px 0 4px; }
-.shift .btn { min-height: 52px; }
-
 /* Demande à trois choix (déplacer une case : empiler, échanger, annuler) : boutons l'un sous l'autre, le principal en haut */
 #dialogBox.three .btns { flex-direction: column-reverse; align-items: stretch; }
 #dialogBox.three .btns .btn { width: 100%; }
+/* Sous-menu « Changer la disposition » : une grosse icône à la place de la pastille de couleur */
+.dot.big { width: auto; height: auto; border: 0; border-radius: 0; font-size: 28px; line-height: 1; }

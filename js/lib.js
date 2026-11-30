@@ -71,7 +71,6 @@ export const DEFAULT_CONFIG = {
   nom: 'La Cave de Verdelot',
   rev: CONFIG_REV,
   entree: 'avant',   // côté de l'entrée : 'avant' (devant) ou 'fond'
-  ilotX: 0,          // décalage de l'îlot vers le mur droit (m, négatif = vers le mur gauche)
   racks: {
     G: { style: 'cases', cols: 6, rows: 5 }, IG: { style: 'cases', cols: 6, rows: 5 },
     ID: { style: 'metal', cols: 36, rows: 15 }, D: { style: 'metal', cols: 36, rows: 15 },
@@ -82,8 +81,10 @@ export const DEFAULT_CONFIG = {
  * Remet une configuration au format actuel ({ nom, racks: { G: { style, cols, rows }, … } }), dans les limites.
  * Accepte les anciens formats : v1 ({ racks } sans type), v3 ({ cols, rowsMur, rowsIlot }).
  */
-/** Décalage maximal d'un casier le long de la cave, et de l'îlot vers un mur (garde 60 cm de passage), en mètres. */
+/** Décalage maximal d'un casier le long de la cave (m) ; ILOT_X_MAX ne sert plus qu'à lire l'ancien `ilotX` (version non publiée). */
 export const RACK_Z_MAX = 4, ILOT_X_MAX = 1.1;
+/** Décalage de côté maximal d'un casier (m) : borne grossière, les vraies limites sont celles de `layoutOk`. */
+export const RACK_X_MAX = 2.2;
 /** Décalage lu dans un réglage : un nombre, borné, arrondi au centimètre ; sinon 0. */
 const offset = (v, max) => { const n = Number(v); return Number.isFinite(n) ? Math.round(clamp(n, -max, max) * 100) / 100 || 0 : 0; };
 
@@ -93,7 +94,6 @@ export function normalizeConfig(c) {
   if (c.nom && c.nom !== 'La Cave de Papa') out.nom = String(c.nom).slice(0, 40);
   // Disposition (v1.1) : côté de l'entrée et décalages ; absents d'un ancien réglage → la disposition d'avant.
   out.entree = c.entree === 'fond' ? 'fond' : 'avant';
-  out.ilotX = offset(c.ilotX, ILOT_X_MAX);
   const src = {};
   if (c.racks && typeof c.racks === 'object') Object.assign(src, c.racks);
   else if (c.cols) for (const k of RACK_ORDER) src[k] = { cols: c.cols, rows: k === 'IG' || k === 'ID' ? c.rowsIlot : c.rowsMur };
@@ -112,6 +112,12 @@ export function normalizeConfig(c) {
     };
     // Décalage le long de la cave (m), positif = vers le devant ; écrit seulement s'il existe (réglage inchangé sinon)
     const z = offset(r.z, RACK_Z_MAX); if (z) out.racks[k].z = z;
+    // Décalage de côté (m, positif = vers le mur droit vu de devant). L'ancien `ilotX` (version non publiée, l'îlot
+    // en un seul bloc) est reporté sur les deux côtés de l'îlot qui n'ont pas encore leur propre décalage.
+    const island = k === 'IG' || k === 'ID';
+    let x = r.x !== undefined ? offset(r.x, RACK_X_MAX) : island ? offset(c.ilotX, ILOT_X_MAX) : 0;
+    if ((k === 'G' && x < 0) || (k === 'D' && x > 0)) x = 0;   // un mur ne recule jamais dans la voûte
+    if (x) out.racks[k].x = x;
     // Cases maçonnées : largeur de chaque colonne et hauteur de chaque rangée (séparations réglées à la main).
     if (style === 'cases') {
       const st = STYLES.cases, fit = (arr, n, def) => Array.from({ length: n }, (_, i) => {
@@ -133,7 +139,6 @@ export const LEGACY_CONFIG = {
   nom: DEFAULT_CONFIG.nom,
   rev: CONFIG_REV,
   entree: 'avant',
-  ilotX: 0,
   racks: {
     G: { style: 'alveoles', cols: 12, rows: 5 }, IG: { style: 'alveoles', cols: 12, rows: 6 },
     ID: { style: 'alveoles', cols: 12, rows: 6 }, D: { style: 'alveoles', cols: 12, rows: 5 },
@@ -671,3 +676,75 @@ export const mirrorRack = (k, entree) => (entree === 'fond' ? MIRROR[k] || k : k
 export const rackLabel = (k, entree) => RACK_NAMES[mirrorRack(k, entree)] || k;
 /** Clés des casiers de gauche à droite pour qui entre (ordre de la barre du bas). */
 export const rackOrderFromEntrance = (entree) => ['G', 'IG', 'ID', 'D'].map((k) => mirrorRack(k, entree));
+
+/**
+ * Un pas de décalage (± 10 cm) : la valeur avancée d'un pas, bornée à ± `max`, arrondie au centimètre. À la limite,
+ * la valeur ne change plus (l'appelant le signale).
+ * @param {number} value décalage actuel (m)
+ * @param {number} step pas signé (m)
+ * @param {number} max borne (m)
+ */
+export const stepOffset = (value, step, max) => Math.round(clamp((Number(value) || 0) + step, -max, max) * 100) / 100 || 0;
+
+/**
+ * Réglage complet après un réglage de disposition en direct : seuls l'entrée et le décalage x / z de chaque casier
+ * changent ; nom, types, dimensions et séparations restent tels quels. Passe par `normalizeConfig` (bornes, et
+ * décalages nuls non écrits).
+ * @param {object} config réglage actuel (normalisé)
+ * @param {{entree: string, x: Object<string, number>, z: Object<string, number>}} layout disposition choisie
+ */
+export function layoutConfig(config, layout) {
+  const racks = {};
+  for (const k of RACK_ORDER) racks[k] = { ...config.racks[k], z: layout.z?.[k] || 0, x: layout.x?.[k] || 0 };
+  return normalizeConfig({ ...config, rev: CONFIG_REV, entree: layout.entree, racks });
+}
+
+/**
+ * Disposition possible de côté ? Les murs ne reculent pas dans la voûte (G.x ≥ 0, D.x ≤ 0) ; au moins 60 cm de
+ * passage entre un mur et le côté de l'îlot en face ; les deux côtés de l'îlot (meubles de 40 cm, dos à dos, 20 cm
+ * d'écart au départ) ne se chevauchent pas. Mesures de la maquette : murs à 2,20 m du centre, faces de l'îlot à 0,50 m.
+ * @param {{G: number, IG: number, ID: number, D: number}} x décalage de côté de chaque casier (m, positif = vers la droite vue de devant)
+ */
+export const layoutOk = (x) => layoutProblem(x) === null;
+/**
+ * Limite atteinte par une disposition de côté, pour le dire à l'utilisateur : 'voute' (un mur recule dans la voûte),
+ * 'passage' (moins de 60 cm entre un mur et l'îlot), 'ilot' (les deux côtés de l'îlot se chevaucheraient), ou null.
+ * @param {{G: number, IG: number, ID: number, D: number}} x
+ * @returns {null|'voute'|'passage'|'ilot'}
+ */
+export function layoutProblem(x) {
+  const m = layoutMargins(x), i = m.findIndex((v) => v < -1e-9);
+  return i < 0 ? null : MARGIN_KIND[i];
+}
+const MARGIN_KIND = ['voute', 'voute', 'passage', 'passage', 'ilot'];
+/**
+ * Marges restantes avant chaque limite de côté (m ; négative = limite dépassée), dans l'ordre : mur gauche / mur droit
+ * contre la voûte, passage à gauche / à droite (au-delà de 60 cm), écart entre les deux côtés de l'îlot.
+ * @param {{G: number, IG: number, ID: number, D: number}} x
+ */
+export function layoutMargins(x) {
+  const g = x.G || 0, ig = x.IG || 0, id = x.ID || 0, d = x.D || 0;
+  return [g, -d, ig - g + 1.1, d - id + 1.1, 0.2 - (ig - id)];
+}
+/**
+ * Un pas de côté est-il permis ? Aucune limite ne doit être dépassée, sauf une limite déjà dépassée avant ce pas
+ * (réglage ancien ou restauré) et que le pas n'aggrave pas : on peut ainsi réparer, jamais empirer.
+ * @returns {null|'voute'|'passage'|'ilot'} la limite que le pas dépasserait ou aggraverait, ou null
+ */
+export function stepProblem(before, after) {
+  const a = layoutMargins(before), b = layoutMargins(after);
+  const i = b.findIndex((v, j) => v < -1e-9 && v < a[j] - 1e-9);
+  return i < 0 ? null : MARGIN_KIND[i];
+}
+
+/**
+ * Hauteur du petit mur droit sous la voûte, pour que la voûte passe au-dessus de tous les casiers (10 cm de marge), où
+ * qu'ils soient : un casier haut rapproché d'un mur (îlot décalé) relève la voûte. Jamais moins de 30 cm.
+ * @param {number} R rayon de la voûte (m)
+ * @param {{x: number, top: number}[]} points distance au centre de la face de chaque casier et hauteur de son sommet (m)
+ */
+export function straightWallHeight(R, points) {
+  let h = 0.3;
+  for (const { x, top } of points) h = Math.max(h, top + 0.1 - Math.sqrt(Math.max(0, R * R - x * x)));
+  return h;
+}

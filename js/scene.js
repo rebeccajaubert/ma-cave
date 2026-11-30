@@ -1,7 +1,7 @@
 // Scène 3D (Three.js) : cave, casiers, bouteilles, anneaux, caméra, bouteille en gros plan, réglage des séparations, boucle d'animation. Ne dépend que des données et des outils.
-import { rackSizes, caveLength, RACK_ORDER, STYLES, rackGrid, cellLayout, casePlaces, parseId, BOTTLE_D, slotId, qty, clamp, normalizeConfig, CONFIG_REV, moveSeparator } from './lib.js';
+import { rackSizes, caveLength, rackLabel, mirrorRack, straightWallHeight, stepProblem, stepOffset, layoutConfig, RACK_Z_MAX, RACK_X_MAX, RACK_ORDER, STYLES, rackGrid, cellLayout, casePlaces, parseId, BOTTLE_D, slotId, qty, clamp, normalizeConfig, CONFIG_REV, moveSeparator } from './lib.js';
 import * as THREE from '../vendor/three.module.min.js';
-import { CONFIG_KEY, UNKNOWN_GLASS, bottleAt, colNo, rackName, config, records, saved, typeOf } from './data.js';
+import { CONFIG_KEY, UNKNOWN_GLASS, bottleAt, colNo, config, records, saved, typeOf } from './data.js';
 import { $, toast } from './util.js';
 
 // ---------- Géométrie de la cave (mètres, schématique) ----------
@@ -20,13 +20,22 @@ const dims = Object.fromEntries(RACK_ORDER.map((k) => {
   return [k, { cw: st.w, ch: st.h, W: grid.W, H: grid.H, grid }];
 }));
 // Disposition choisie dans « Rangement de la cave » : chaque casier peut être décalé le long de la cave (z, positif =
-// vers le devant), l'îlot vers un mur (ilotX) ; la cave s'allonge pour les contenir tous.
-const rackZ = (k) => rk[k].z || 0;
-const ILOT_X = config.ilotX || 0;
-const ENTRY = config.entree === 'fond' ? -1 : 1;   // côté de l'entrée : +1 devant (z positif), −1 au fond
-const L = caveLength(RACK_ORDER.map((k) => ({ W: dims[k].W, z: rackZ(k), island: k === 'IG' || k === 'ID' })));
+// vers le devant) et de côté (x, positif = vers le casier D) ; la cave s'allonge pour les contenir tous.
+// `shown` = disposition dessinée : celle du réglage, ou la copie de travail pendant « Changer la disposition ».
+const shown = { entree: config.entree === 'fond' ? 'fond' : 'avant', z: Object.fromEntries(RACK_ORDER.map((k) => [k, rk[k].z || 0])), x: Object.fromEntries(RACK_ORDER.map((k) => [k, rk[k].x || 0])) };
+const rackZ = (k) => shown.z[k] || 0;
+const entrySign = () => (shown.entree === 'fond' ? -1 : 1);   // côté de l'entrée : +1 devant (z positif), −1 au fond
+const lengthNow = () => caveLength(RACK_ORDER.map((k) => ({ W: dims[k].W, z: rackZ(k), island: k === 'IG' || k === 'ID' })));
+let L = lengthNow();
 // Petit mur droit sous la voûte : rehaussé si les casiers muraux sont hauts, pour qu'ils restent sous la voûte.
-const WALL_H = Math.max(0.3, BASE + Math.max(dims.G.H, dims.D.H) + 0.1 - Math.sqrt(R * R - RACK_FRONT_X * RACK_FRONT_X));
+// Recalculée quand un casier bouge : un casier haut rapproché d'un mur (îlot décalé) relève la voûte au-dessus de lui.
+// Pour l'îlot, le point le plus proche de la voûte peut être le dos du meuble (îlot poussé vers un mur) : on prend le plus
+// éloigné du centre entre la face et le dos. Les murs gardent le calcul d'origine (leur face).
+const wallHeight = () => straightWallHeight(R, RACK_ORDER.map((k) => {
+  const island = k === 'IG' || k === 'ID', face = rackX(k), back = face + (k === 'IG' ? RACK_D : -RACK_D);
+  return { x: island ? Math.max(Math.abs(face), Math.abs(back)) : Math.abs(face), top: BASE + dims[k].H + (island ? 0.04 : 0) };
+}));
+let WALL_H = wallHeight();
 
 // ---------- Palette « plan d'architecte » ----------
 const C = { fond: 0x0f2a4d, trait: 0x9cc4ee, casier: 0xc9d6e6, arete: 0x24456f, sel: 0x0b1f3a, trouve: 0xff7a00 };
@@ -67,27 +76,39 @@ export const raycaster = new THREE.Raycaster(), ndc = new THREE.Vector2();
 
 // ---------- Sol, voûte en traits, repères ----------
 const decor = new THREE.Group(); scene.add(decor);   // masqué quand on regarde un casier de face
-{
-  const grid = canvasTex(128, 128, (g, w, h) => {
-    g.fillStyle = '#163a66'; g.fillRect(0, 0, w, h);
-    g.strokeStyle = 'rgba(156,196,238,.22)'; g.lineWidth = 2; g.strokeRect(0, 0, w, h);
-  }, true);
+// Sol (visible aussi devant un casier) et voûte : reconstruits quand la cave change de longueur ou d'entrée
+const floorGroup = new THREE.Group(), vaultGroup = new THREE.Group(); scene.add(floorGroup); decor.add(vaultGroup);
+const floorTex = canvasTex(128, 128, (g, w, h) => {
+  g.fillStyle = '#163a66'; g.fillRect(0, 0, w, h);
+  g.strokeStyle = 'rgba(156,196,238,.22)'; g.lineWidth = 2; g.strokeRect(0, 0, w, h);
+}, true);
+const lineMat = new THREE.LineBasicMaterial({ color: C.trait, transparent: true, opacity: 0.75 });
+/** Vide un groupe en libérant ses géométries, et ses matériaux et textures propres (pas ceux partagés). */
+function clearGroup(g) {
+  for (const o of [...g.children]) {
+    g.remove(o); o.geometry?.dispose();
+    if (o.material && o.material !== lineMat) { if (o.material.map && o.material.map !== floorTex) o.material.map.dispose(); o.material.dispose(); }
+  }
+}
+/** (Re)dessine le sol, la voûte en traits, le nom de la cave et l'entrée, pour la longueur et l'entrée actuelles. */
+function buildCave() {
+  clearGroup(floorGroup); clearGroup(vaultGroup);
   const fg = new THREE.PlaneGeometry(2 * R, L);
   const fu = fg.attributes.uv; for (let i = 0; i < fu.count; i++) fu.setXY(i, fu.getX(i) * 2 * R / 0.5, fu.getY(i) * L / 0.5);
-  const floor = new THREE.Mesh(fg, new THREE.MeshBasicMaterial({ map: grid })); floor.rotation.x = -Math.PI / 2; scene.add(floor);
+  const floor = new THREE.Mesh(fg, new THREE.MeshBasicMaterial({ map: floorTex })); floor.rotation.x = -Math.PI / 2; floorGroup.add(floor);
 
-  const lineMat = new THREE.LineBasicMaterial({ color: C.trait, transparent: true, opacity: 0.75 });
   const arc = []; arc.push(new THREE.Vector3(-R, 0, 0), new THREE.Vector3(-R, WALL_H, 0));
   for (let i = 1; i < 40; i++) { const a = Math.PI - (i / 40) * Math.PI; arc.push(new THREE.Vector3(R * Math.cos(a), WALL_H + R * Math.sin(a), 0)); }
   arc.push(new THREE.Vector3(R, WALL_H, 0), new THREE.Vector3(R, 0, 0));
-  const arcGeo = new THREE.BufferGeometry().setFromPoints(arc);
   const nArcs = Math.max(3, Math.round(L / 1.1) + 1);
-  for (let i = 0; i < nArcs; i++) { const l = new THREE.Line(arcGeo, lineMat); l.position.z = -L / 2 + (i / (nArcs - 1)) * L; decor.add(l); }
+  for (let i = 0; i < nArcs; i++) {   // une géométrie par arc : chacune est libérée avec son trait
+    const l = new THREE.Line(new THREE.BufferGeometry().setFromPoints(arc), lineMat); l.position.z = -L / 2 + (i / (nArcs - 1)) * L; vaultGroup.add(l);
+  }
   const longs = [];
   for (const [x, y] of [[-R, 0], [-R, WALL_H], [R, 0], [R, WALL_H], [0, WALL_H + R], [-R * 0.707, WALL_H + R * 0.707], [R * 0.707, WALL_H + R * 0.707]])
     longs.push(new THREE.Vector3(x, y, -L / 2), new THREE.Vector3(x, y, L / 2));
   longs.push(new THREE.Vector3(-R, 0, -L / 2), new THREE.Vector3(R, 0, -L / 2), new THREE.Vector3(-R, 0, L / 2), new THREE.Vector3(R, 0, L / 2));
-  decor.add(new THREE.LineSegments(new THREE.BufferGeometry().setFromPoints(longs), lineMat));
+  vaultGroup.add(new THREE.LineSegments(new THREE.BufferGeometry().setFromPoints(longs), lineMat));
 
   // Nom de la cave et entrée, écrits au sol
   const tex = canvasTex(1024, 256, (g, w, h) => {
@@ -98,8 +119,10 @@ const decor = new THREE.Group(); scene.add(decor);   // masqué quand on regarde
   });
   const t = new THREE.Mesh(new THREE.PlaneGeometry(2.6, 0.65), new THREE.MeshBasicMaterial({ map: tex, transparent: true }));
   // Du côté de l'entrée, tourné pour se lire en entrant (demi-tour sur lui-même quand l'entrée est au fond)
-  t.rotation.set(-Math.PI / 2, 0, ENTRY > 0 ? 0 : Math.PI); t.position.set(0, 0.01, ENTRY * (L / 2 - 0.5)); decor.add(t);
+  const e = entrySign();
+  t.rotation.set(-Math.PI / 2, 0, e > 0 ? 0 : Math.PI); t.position.set(0, 0.01, e * (L / 2 - 0.5)); vaultGroup.add(t);
 }
+buildCave();
 
 // ---------- Casiers ----------
 export const racks = {};   // clé -> { group, plane, body, cols, rows, flip, W, H, discs, rings, normal, label }
@@ -171,19 +194,26 @@ const ringGeo = new THREE.RingGeometry(0.08, 0.099, 32);
 const ringMat = new THREE.MeshBasicMaterial({ color: C.trouve, transparent: true, depthTest: false });
 const edgeMat = new THREE.LineBasicMaterial({ color: C.arete });
 function withEdges(mesh) { mesh.add(new THREE.LineSegments(new THREE.EdgesGeometry(mesh.geometry), edgeMat)); return mesh; }
+const rackLabelTex = (text) => canvasTex(512, 128, (g, w, h) => {
+  g.fillStyle = '#ffffff'; g.beginPath(); if (g.roundRect) g.roundRect(4, 14, w - 8, h - 28, 50); else g.rect(4, 14, w - 8, h - 28); g.fill();   // roundRect : Safari 16+
+  g.fillStyle = '#10294a'; g.textAlign = 'center'; g.textBaseline = 'middle';
+  g.font = '600 50px -apple-system, "Helvetica Neue", sans-serif'; g.fillText(text, w / 2, h / 2 + 3);
+});
 function makeLabel(text, key) {
-  const tex = canvasTex(512, 128, (g, w, h) => {
-    g.fillStyle = '#ffffff'; g.beginPath(); if (g.roundRect) g.roundRect(4, 14, w - 8, h - 28, 50); else g.rect(4, 14, w - 8, h - 28); g.fill();   // roundRect : Safari 16+
-    g.fillStyle = '#10294a'; g.textAlign = 'center'; g.textBaseline = 'middle';
-    g.font = '600 50px -apple-system, "Helvetica Neue", sans-serif'; g.fillText(text, w / 2, h / 2 + 3);
-  });
-  const s = new THREE.Sprite(new THREE.SpriteMaterial({ map: tex, depthTest: false, transparent: true }));
+  const s = new THREE.Sprite(new THREE.SpriteMaterial({ map: rackLabelTex(text), depthTest: false, transparent: true }));
   s.scale.set(1.5, 0.375, 1); s.renderOrder = 10; s.userData.rack = key; decor.add(s); return s;
 }
-function makeRack(key, x, rotY, flip, hasBody, labelText) {
+/** Abscisse d'un casier : murs contre la voûte, faces de l'îlot de part et d'autre de son centre (décalable). */
+function rackX(k) { return (shown.x[k] || 0) + (k === 'G' ? -RACK_FRONT_X : k === 'D' ? RACK_FRONT_X : (k === 'IG' ? -1 : 1) * ISLAND_W / 2); }
+/** Place un casier (et son étiquette) selon la disposition dessinée ; ses bouteilles le suivent (elles sont dans son groupe). */
+function placeRack(k) {
+  const r = racks[k], x = rackX(k), z = rackZ(k);
+  r.group.position.set(x, 0, z); r.group.updateMatrixWorld(true);
+  r.label.position.set(x + r.normal.x * (r.hasBody ? -RACK_D / 2 : 0.55), BASE + r.H + (r.hasBody ? 0.4 : 0.6), z + (k === 'G' || k === 'ID' ? -1 : 1) * r.W * 0.22);
+}
+function makeRack(key, x, rotY, flip, hasBody, labelText) {   // x : voir rackX (la position est posée par placeRack)
   const { cols, rows, style } = rk[key], { cw, ch, W, H, grid } = dims[key], layout = cellLayout(style), isCases = style === 'cases';
-  const z = rackZ(key);
-  const group = new THREE.Group(); group.position.set(x, 0, z); group.rotation.y = rotY; scene.add(group);
+  const group = new THREE.Group(); group.rotation.y = rotY; scene.add(group);
   let plane;
   if (isCases) {
     // Cases maçonnées : façade dessinée case par case (tailles inégales) ; ce plan invisible sert au toucher.
@@ -201,9 +231,9 @@ function makeRack(key, x, rotY, flip, hasBody, labelText) {
   group.updateMatrixWorld(true);
   const normal = new THREE.Vector3(0, 0, 1).applyQuaternion(group.quaternion);
   const label = makeLabel(labelText, key);
-  label.position.set(x + normal.x * (hasBody ? -RACK_D / 2 : 0.55), BASE + H + (hasBody ? 0.4 : 0.6), z + (key === 'G' || key === 'ID' ? -1 : 1) * W * 0.22);
   const ringS = Math.min(cw, ch) / 0.2;   // anneaux de sélection et de recherche à la taille de l'emplacement
-  racks[key] = { key, group, plane, body, cols, rows, flip, cw, ch, W, H, layout, ringS, normal, label, isCases, grid, facade: null, places: [], glass: null, rings: null };
+  racks[key] = { key, group, plane, body, cols, rows, flip, cw, ch, W, H, layout, ringS, normal, label, isCases, grid, facade: null, places: [], glass: null, rings: null, hasBody };
+  placeRack(key);
   buildFacade(racks[key]);
 }
 /** Places (ordre de la pile) de chaque case d'un casier en cases maçonnées : rack.places[c][r]. */
@@ -290,13 +320,13 @@ export function slotWorld(key, c, r, out = new THREE.Vector3()) {
 export const inRack = (key, c, r) => racks[key] && c >= 0 && r >= 0 && c < racks[key].cols && r < racks[key].rows;
 
 // Colonne 1 = toujours la plus proche de l'entrée. Étiquettes vues depuis l'entrée (gauche/droite échangées au fond).
-const shortName = (k) => rackName(k).replace(', côté', '');
+const shortName = (k, entree = shown.entree) => rackLabel(k, entree).replace(', côté', '');
 makeRack('G', -RACK_FRONT_X, Math.PI / 2, false, true, shortName('G'));
 makeRack('D', RACK_FRONT_X, -Math.PI / 2, true, true, shortName('D'));
 // L'îlot est fait de deux casiers dos à dos, chacun avec son propre meuble (comme les murs) :
 // chaque face a sa longueur et sa hauteur, sans grand bloc commun.
-makeRack('IG', ILOT_X - ISLAND_W / 2, -Math.PI / 2, true, true, shortName('IG'));
-makeRack('ID', ILOT_X + ISLAND_W / 2, Math.PI / 2, false, true, shortName('ID'));
+makeRack('IG', rackX('IG'), -Math.PI / 2, true, true, shortName('IG'));
+makeRack('ID', rackX('ID'), Math.PI / 2, false, true, shortName('ID'));
 
 // ---------- Pastilles des bouteilles ----------
 let hiddenId = null;     // bouteille « sortie » (présentée en gros plan)
@@ -350,7 +380,7 @@ export const selRing = new THREE.Mesh(new THREE.RingGeometry(0.082, 0.1, 40), ne
 selRing.visible = false; selRing.renderOrder = 6; scene.add(selRing);
 
 // ---------- Caméra : vue d'ensemble ou casier de face ----------
-export const view = { mode: 'overview', key: null, az: ENTRY > 0 ? 0.42 : 0.42 + Math.PI, el: 0.9, zoom: 1, u: 0, v: 0, d: 5 };   // vue prise du côté de l'entrée
+export const view = { mode: 'overview', key: null, az: entrySign() > 0 ? 0.42 : 0.42 + Math.PI, el: 0.9, zoom: 1, u: 0, v: 0, d: 5 };   // vue prise du côté de l'entrée
 const cam = { pos: new THREE.Vector3(), tgt: new THREE.Vector3(), ready: false };
 const goalPos = new THREE.Vector3(), goalTgt = new THREE.Vector3();
 const tanH = () => TAN_V * aspect;
@@ -360,18 +390,22 @@ export const dFor = (width) => (width + 0.35) / 2 / tanH();                     
 // et de la barre du bas (mesurée sur la page, donc juste sur tous les iPhone).
 let freeArea = { top: 0, bottom: 0 };
 function measureFreeArea() {
-  const h = window.innerHeight, top = $('topbar').getBoundingClientRect().bottom + 8;
+  // En haut : la barre de recherche, ou le bandeau « Changer la disposition » quand il la remplace
+  const bar = $('layoutBar'), h = window.innerHeight, top = (bar && !bar.hidden ? bar : $('topbar')).getBoundingClientRect().bottom + 8;
   // (offsetParent est toujours nul pour un élément « fixed » : on teste la présence à l'écran avec getClientRects)
-  const lows = ['nav', 'hint'].map((id) => $(id)).filter((el) => el && !el.hidden && el.getClientRects().length && el.textContent.trim())
+  const lows = ['nav', 'hint', 'layoutActions'].map((id) => $(id)).filter((el) => el && !el.hidden && el.getClientRects().length && el.textContent.trim())
     .map((el) => el.getBoundingClientRect().top).filter((y) => y > h / 2);
   freeArea = { top, bottom: h - (lows.length ? Math.min(...lows) - 8 : h) };
 }
 /** Part de la hauteur de l'écran où la maquette est visible (le reste est couvert par les boutons). */
 const usableRatio = () => clamp((window.innerHeight - freeArea.top - freeArea.bottom) / window.innerHeight, 0.4, 1);
+// Réglage « Changer la disposition » en cours (voir plus bas) : déclaré ici, avant les fonctions de vue qui le lisent
+export let layoutMode = null;   // { before, sel } pendant le réglage
 /** En vue casier, recentre l'image dans la partie libre de l'écran, pour que rien ne soit caché sous les boutons. */
 function applyViewOffset() {
   measureFreeArea();
-  const w = window.innerWidth, h = window.innerHeight, shift = view.mode === 'rack' ? (freeArea.bottom - freeArea.top) / 2 : 0;
+  // Vue casier, ou vue d'ensemble pendant « Changer la disposition » (le bandeau couvre le haut de l'écran)
+  const w = window.innerWidth, h = window.innerHeight, shift = view.mode === 'rack' || layoutMode ? (freeArea.bottom - freeArea.top) / 2 : 0;
   if (shift) camera.setViewOffset(w, h, 0, shift, w, h); else camera.clearViewOffset();
 }
 window.addEventListener('resize', () => { applyViewOffset(); clampView(); });   // rotation : la partie libre change
@@ -390,7 +424,8 @@ export function clampView() {
 }
 function computeGoal() {
   if (view.mode === 'overview') {
-    const d = fitDist() * view.zoom;
+    // Disposition : la maquette entière doit tenir entre le bandeau et les boutons du bas (elle occupe ≈ 55 % de la hauteur)
+    const d = fitDist() * view.zoom * (layoutMode ? Math.max(1, 0.55 / usableRatio()) : 1);
     goalTgt.set(0, 0.9, 0);
     goalPos.set(Math.sin(view.az) * Math.cos(view.el), Math.sin(view.el), Math.cos(view.az) * Math.cos(view.el)).multiplyScalar(d).add(goalTgt);
   } else {
@@ -566,6 +601,131 @@ export async function endAdjust(save) {
 }
 $('adjustDone').onclick = () => endAdjust(true);
 $('adjustCancel').onclick = () => endAdjust(false);
+
+// ---------- Changer la disposition, en direct sur la maquette ----------
+// Copie de travail dans `shown` : chaque appui se voit tout de suite ; « Enregistrer » écrit tout le réglage d'un coup,
+// « Annuler » remet la disposition d'avant. Aucune fiche n'est touchée : les bouteilles sont dessinées dans le groupe de
+// leur casier et le suivent. Trois sous-modes (`kind`) : 'entree', 'murs' (G, D) et 'ilot' (tout l'îlot, ou IG, ou ID).
+const GOLD = 0xd8c48a;
+const copyLayout = (l) => ({ entree: l.entree, z: { ...l.z }, x: { ...l.x } });
+let drawnEntree = shown.entree;   // entrée avec laquelle la cave a été dessinée en dernier
+/** Redessine la cave si sa longueur ou son entrée a changé, et replace les casiers (leurs bouteilles et anneaux suivent). */
+function redrawLayout() {
+  const len = lengthNow();
+  const wh = wallHeight();
+  if (Math.abs(len - L) > 1e-9 || Math.abs(wh - WALL_H) > 1e-9 || drawnEntree !== shown.entree) { L = len; WALL_H = wh; drawnEntree = shown.entree; buildCave(); }
+  for (const k of RACK_ORDER) placeRack(k);
+}
+/** Noms des casiers vus depuis l'entrée (gauche et droite s'échangent au fond), sur la maquette et dans la barre du bas. */
+function relabel() {
+  for (const k of RACK_ORDER) { const m = racks[k].label.material; m.map.dispose(); m.map = rackLabelTex(shortName(k)); m.needsUpdate = true; }
+  document.dispatchEvent(new CustomEvent('cave-entree', { detail: shown.entree }));
+}
+/** Casiers déplacés par le choix en cours : un casier, ou les deux côtés de l'îlot ensemble. */
+const targets = (sel) => (sel === 'ILOT' ? ['IG', 'ID'] : sel ? [sel] : []);
+const HELP = {
+  entree: 'Touchez le côté de l\'entrée : le texte au sol et la flèche « Entrée » changent de bout.',
+  murs: 'Choisissez un mur (bouton ou toucher sur la maquette), puis déplacez-le.',
+  ilot: 'Choisissez tout l\'îlot ou un seul côté, puis déplacez-le.',
+};
+/** Où en est le casier choisi, dit depuis l'entrée (« 20 cm plus près de l'entrée · 10 cm vers la droite »). */
+function whereText(sel) {
+  const k = targets(sel)[0]; if (!k) return '';
+  // Tout l'îlot alors que ses deux côtés ont été déplacés séparément : on le dit plutôt que de donner un chiffre faux
+  if (sel === 'ILOT' && (rackZ('IG') !== rackZ('ID') || (shown.x.IG || 0) !== (shown.x.ID || 0))) return 'Tout l\'îlot (ses deux côtés ne sont pas au même endroit)';
+  const toEntry = rackZ(k) * entrySign(), side = (shown.x[k] || 0) * entrySign();
+  const along = toEntry ? `${Math.round(Math.abs(toEntry) * 100)} cm plus ${toEntry > 0 ? 'près de' : 'loin de'} l'entrée` : 'au milieu de la cave';
+  // Un mur ne peut que s'avancer vers le centre (il ne recule pas dans la voûte) : on le dit ainsi
+  const across = !side ? '' : k === 'G' || k === 'D' ? ` · ${Math.round(Math.abs(side) * 100)} cm vers le centre`
+    : ` · ${Math.round(Math.abs(side) * 100)} cm vers la ${side > 0 ? 'droite' : 'gauche'}`;
+  return `${sel === 'ILOT' ? 'Tout l\'îlot' : shortName(k)} : ${along}${across}`;
+}
+function paintLayout() {
+  const lm = layoutMode, on = new Set(targets(lm?.sel));
+  for (const k of RACK_ORDER) racks[k].body?.material.color.setHex(on.has(k) ? GOLD : C.casier);
+  if (!lm) return;
+  $('layoutText').textContent = lm.sel ? whereText(lm.sel) : HELP[lm.kind];
+  // Seules les lignes utiles à ce sous-mode sont montrées
+  document.querySelectorAll('#layoutBar [data-for]').forEach((row) => { row.hidden = !row.dataset.for.split(' ').includes(lm.kind); });
+  document.querySelectorAll('#layoutBar [data-lentree]').forEach((b) => b.classList.toggle('on', b.dataset.lentree === shown.entree));
+  // Boutons « Mur gauche / Mur droit », « Côté gauche / Côté droit » : leur texte et leur place ne bougent pas, mais
+  // le casier qu'ils désignent est celui qui est à gauche (ou à droite) pour qui entre (au fond, G et D s'échangent)
+  document.querySelectorAll('#layoutBar [data-lside]').forEach((b) => { b.dataset.lsel = mirrorRack(b.dataset.lside, shown.entree); });
+  document.querySelectorAll('#layoutBar [data-lsel]').forEach((b) => b.classList.toggle('on', lm.sel === b.dataset.lsel));
+  document.querySelectorAll('#layoutBar [data-lstep]').forEach((b) => { b.disabled = !lm.sel; });
+}
+/**
+ * Ouvre le réglage de la disposition, sous-mode `kind` ('entree' | 'murs' | 'ilot') : vue d'ensemble, bandeau avec
+ * seulement les commandes utiles. Pour l'îlot, « Tout l'îlot » est choisi d'emblée.
+ */
+export function startLayout(kind = 'murs') {
+  if (adjust) endAdjust(false);
+  if (layoutMode) return;
+  layoutMode = { before: copyLayout(shown), kind, sel: kind === 'ilot' ? 'ILOT' : null };
+  showOverview();
+  document.body.classList.add('adjusting', 'laying'); $('layoutBar').hidden = false; $('layoutActions').hidden = false; paintLayout(); applyViewOffset();
+}
+/** Choix d'un casier (bouton du bandeau ou toucher sur la maquette), seulement parmi ceux du sous-mode. */
+export function layoutPick(k) {
+  const lm = layoutMode; if (!lm) return;
+  const ok = lm.kind === 'murs' ? ['G', 'D'].includes(k) : lm.kind === 'ilot' ? ['IG', 'ID', 'ILOT'].includes(k) : false;
+  if (ok) { lm.sel = k; paintLayout(); }
+}
+const LIMIT_MSG = { voute: 'Un mur ne peut pas aller plus loin dans la voûte', passage: 'Il faut garder au moins 60 cm de passage', ilot: 'Les deux côtés de l\'îlot se chevaucheraient' };
+/**
+ * Un pas de 10 cm, toujours dit depuis l'entrée : `z` rapproche de l'entrée (dir +1) ou en éloigne ; `x` déplace vers
+ * la droite (dir +1) ou la gauche de qui entre. Entrée au fond : les deux sens s'inversent dans les coordonnées de la
+ * cave (z positif = côté devant, x positif = côté du casier D). Tout l'îlot : ses deux côtés bougent ensemble.
+ */
+export function layoutStep(axis, dir) {
+  const lm = layoutMode; if (!lm) return;
+  const ks = targets(lm.sel); if (!ks.length) return toast('Choisissez d\'abord ce que vous déplacez');
+  const step = dir * entrySign() * 0.1;
+  if (axis === 'z') {
+    const next = ks.map((k) => stepOffset(rackZ(k), step, RACK_Z_MAX));
+    if (next.some((v, i) => v === rackZ(ks[i]))) return toast('C\'est la limite de ce côté');
+    ks.forEach((k, i) => { shown.z[k] = next[i]; });
+  } else {
+    const x = { ...shown.x }; for (const k of ks) x[k] = stepOffset(x[k] || 0, step, RACK_X_MAX);
+    // Refusé s'il dépasse une limite ou aggrave une limite déjà dépassée (réglage ancien ou restauré : on peut le réparer)
+    const pb = stepProblem(shown.x, x); if (pb) return toast(LIMIT_MSG[pb]);
+    if (ks.every((k) => x[k] === (shown.x[k] || 0))) return toast('C\'est la limite de ce côté');
+    shown.x = x;
+  }
+  redrawLayout(); paintLayout();
+}
+/**
+ * Entrée devant ou au fond. La vue ne tourne pas pendant le réglage : on voit le texte au sol et « Entrée » passer à
+ * l'autre bout de la cave. Les noms gauche / droite suivent tout de suite ; la vue d'ensemble se replace du côté de
+ * l'entrée après « Enregistrer ».
+ */
+export function layoutEntree(e) {
+  if (!layoutMode || e === shown.entree) return;
+  shown.entree = e === 'fond' ? 'fond' : 'avant';
+  redrawLayout(); relabel(); paintLayout();
+}
+/** Termine le réglage : `save` écrit le réglage complet puis recharge (noms et numéros suivent partout) ; sinon on remet tout. */
+export function endLayout(save) {
+  if (!layoutMode) return;
+  if (save) {
+    try { localStorage.setItem(CONFIG_KEY, JSON.stringify(layoutConfig(config, shown))); }
+    catch { toast('Impossible d\'enregistrer le réglage sur cet appareil (stockage bloqué)'); return; }   // le mode reste ouvert
+    location.reload(); return;
+  }
+  const { before } = layoutMode, turned = before.entree !== shown.entree;
+  Object.assign(shown, copyLayout(before));
+  layoutMode = null; paintLayout();
+  document.body.classList.remove('adjusting', 'laying'); $('layoutBar').hidden = true; $('layoutActions').hidden = true; applyViewOffset();
+  redrawLayout(); if (turned) relabel();
+}
+$('layoutBar').addEventListener('click', (e) => {
+  const b = e.target.closest('button'); if (!b) return;
+  if (b.dataset.lentree) layoutEntree(b.dataset.lentree);
+  else if (b.dataset.lsel) layoutPick(b.dataset.lsel);
+  else if (b.dataset.lstep) layoutStep(b.dataset.lstep, Number(b.dataset.dir));
+});
+$('layoutDone').onclick = () => endLayout(true);
+$('layoutCancel').onclick = () => endLayout(false);
 /** Point du doigt dans le repère du casier (ou null hors du casier). */
 export function rackPoint(k, cx, cy) {
   ndc.set((cx / window.innerWidth) * 2 - 1, -(cy / window.innerHeight) * 2 + 1);

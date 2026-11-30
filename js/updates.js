@@ -53,8 +53,10 @@ navigator.serviceWorker?.addEventListener('message', (e) => {
   e.ports?.[0]?.postMessage('ok');   // « je m'en occupe » : le service worker ne recharge pas la page d'office
   if (e.data.version && !isNewerVersion(e.data.version, APP_VERSION)) return;   // déjà à jour
   // Rien en cours (fiche, menu, dialogue, mode copie/déplacement, recherche, lecture d'étiquette, saisie) : on recharge.
+  // « adjusting » : réglage des séparations ou de la disposition en cours (un rechargement le perdrait)
   const busy = !$('sheet').hidden || mode || !$('dialog').hidden || !$('banner').hidden || $('search').value.trim()
-    || document.querySelector('[data-scanning]') || ['INPUT', 'TEXTAREA'].includes(document.activeElement?.tagName);
+    || document.querySelector('[data-scanning]') || ['INPUT', 'TEXTAREA'].includes(document.activeElement?.tagName)
+    || document.body.classList.contains('adjusting');
   if (!busy) { location.reload(); return; }
   $('updateText').textContent = `Nouvelle version ${e.data.version || ''} prête`;
   $('updateBtn').onclick = () => location.reload();
