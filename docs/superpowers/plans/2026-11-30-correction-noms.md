@@ -43,7 +43,7 @@
   - `normKey(s: string): string` — `norm()`, ponctuation / tirets / apostrophes → espace, espaces regroupés et rognés, mots `st`→`saint`, `ste`→`sainte`.
   - `soundKey(s: string): string` — clé de son française sur `normKey(s)`, sans espaces.
   - `editDistance(a: string, b: string): number` — distance de Damerau (transposition adjacente comptée 1).
-  - `displayCase(s: string): string` — majuscule à chaque mot, petits mots en minuscules hors début, `l'`/`d'` gardés collés (« Château de l'Hospital »).
+  - `displayCase(s: string): string` — majuscule à chaque mot et après un trait d'union (« PICHON-LONGUEVILLE » → « Pichon-Longueville »), petits mots en minuscules hors début, `l'`/`d'` gardés collés (« Château de l'Hospital »).
   - `GENERIC_HEADS: string[]` — `['chateau', 'domaine', 'clos', 'mas', 'maison', 'champagne', 'vignobles', 'cave', 'cellier']`.
 
 - [ ] **Step 1: Write the failing tests**
@@ -130,9 +130,10 @@ test('matchValue : deux voisins → propositions, pas de correction', () => {
   assert.deepEqual(new Set(m.propositions), new Set(['Château Lagrange', 'Château La Grange']));
 });
 test('matchValue : un vin absent du dictionnaire n\'est pas imposé', () => {
-  // « Lafont » (réel, absent) face à « Lafon » : un seul voisin à 1 lettre sur 13 → proposé, pas imposé si un 2e voisin existe
-  const m = matchValue('Château Lafont', { dict: dict(['Château Lafon', 'Château Lafont-Menaut']) });
+  // « Lafont » (réel, absent) entre deux voisins aussi proches : proposé, jamais imposé
+  const m = matchValue('Château Lafont', { dict: dict(['Château Lafon', 'Château Lafond']) });
   assert.notEqual(m.etat, 'sure');
+  assert.deepEqual(new Set(m.propositions), new Set(['Château Lafon', 'Château Lafond']));
 });
 test('matchValue : Domaine X n\'est jamais changé seul en Château X', () => {
   assert.notEqual(matchValue('Domaine Leflaive', { dict: dict(['Château Leflaive']) }).etat, 'sure');
@@ -179,7 +180,7 @@ test('correctField : cépages corrigés un par un', () => {
   - `readMemory(raw: unknown): Memory` — accepte une chaîne JSON ou un objet ; tout ce qui est illisible, d'un autre `v`, ou des entrées mal formées (champ hors des 4, textes vides ou > 200 caractères) → ignoré ; jamais d'exception.
   - `memoryMap(mem: Memory, champ: string): Map<string, string>` — `entendu` → `mot`, pour `matchValue`.
   - `learn(mem: Memory, { champ, entendu, enregistre, choisi, dansDico }, now: number): Memory` — nouvelle mémoire (aucune mutation) : supprime d'abord toute entrée `champ` dont `entendu === normKey(enregistre)` ; puis ajoute/remplace `normKey(entendu) → enregistre` si `normKey(entendu) !== normKey(enregistre)`, `!dansDico`, et (`choisi` ou même `soundKey` ou `editDistance(normKey…) ≤ max(2, ⌊0,4 × longueur⌋)`). Au-delà de `MEMORY_MAX`, les plus anciennes (`date`) tombent.
-  - `forget(mem: Memory, champ: string, entendu: string): Memory`
+  - `forget(mem: Memory, champ: string, entendu: string): Memory` — `entendu` normalisé par `normKey`.
   - `mergeMemory(local: Memory, other: Memory): Memory` — union, `other` l'emporte à clé (`champ` + `entendu`) égale, borné.
 
 - [ ] **Step 1: Write the failing tests**
