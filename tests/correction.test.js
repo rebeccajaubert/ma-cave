@@ -189,3 +189,22 @@ test('forget : oublie une entrée, sans muter', () => {
   assert.equal(forget(m, 'nom', 'Château Talbo').items.length, 0);
   assert.equal(m.items.length, 1);
 });
+
+test('learn : deux vins du même type ne sont pas pris pour une faute', () => {
+  assert.equal(learn(readMemory(null), { champ: 'nom', entendu: 'Château Marquis', enregistre: 'Château Margaux' }, 1).items.length, 0);
+  assert.equal(learn(readMemory(null), { champ: 'nom', entendu: 'Château Latour', enregistre: 'Château Lafon' }, 1).items.length, 0);
+  assert.equal(learn(readMemory(null), { champ: 'nom', entendu: 'Talbo', enregistre: 'Château Talbot' }, 1).items.length, 1);
+});
+test('readMemory : normalise entendu', () => {
+  const m = readMemory({ v: 1, items: [{ champ: 'nom', entendu: 'Château X', mot: 'Château Y', date: 1 }] });
+  assert.equal(memoryMap(m, 'nom').get('chateau x'), 'Château Y');
+  assert.equal(forget(m, 'nom', 'Château X').items.length, 0);
+});
+test('mergeMemory : borné, et other l\'emporte même plus ancien', () => {
+  let a = readMemory(null);
+  for (let i = 0; i < MEMORY_MAX; i++) a = learn(a, { champ: 'nom', entendu: `Talbo${i}x`, enregistre: `Talbo${i}`, choisi: true }, 100 + i);
+  const b = learn(readMemory(null), { champ: 'nom', entendu: 'Talbo5x', enregistre: 'Autre', choisi: true }, 1);
+  const c = learn(readMemory(null), { champ: 'region', entendu: 'Bourgone', enregistre: 'Bourgogne' }, 1000);
+  assert.equal(memoryMap(mergeMemory(a, b), 'nom').get('talbo5x'), 'Autre');
+  assert.equal(mergeMemory(a, c).items.length, MEMORY_MAX);
+});

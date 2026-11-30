@@ -1030,10 +1030,13 @@ export function readMemory(raw) {
     const byKey = new Map();
     for (const it of obj.items) {
       if (!it || typeof it !== 'object') continue;
-      const { champ, entendu, mot } = it;
+      const { champ, mot } = it;
+      const brut = it.entendu;
       if (!MEMORY_CHAMPS.includes(champ)) continue;
-      if (typeof entendu !== 'string' || typeof mot !== 'string') continue;
-      if (!entendu || !mot || entendu.length > MEMORY_TEXT_MAX || mot.length > MEMORY_TEXT_MAX) continue;
+      if (typeof brut !== 'string' || typeof mot !== 'string') continue;
+      // `entendu` est toujours rangé sous sa clé normalisée, même dans une vieille sauvegarde.
+      const entendu = normKey(brut);
+      if (!entendu || !mot || brut.length > MEMORY_TEXT_MAX || mot.length > MEMORY_TEXT_MAX) continue;
       const date = Number.isFinite(it.date) ? it.date : 0;
       const e = { champ, entendu, mot, date };
       byKey.set(keyOf(e), e);
@@ -1073,7 +1076,10 @@ export function learn(mem, { champ, entendu, enregistre, choisi = false, dansDic
   const items = base.items.filter((it) => !(it.champ === champ && it.entendu === r));
   const mot = String(enregistre ?? '').trim();
   // Seuil sur le texte le plus court : deux vins différents de même forme (Margaux / Talbot) ne passent pas.
-  const proche = e && r && (soundKey(e) === soundKey(r) || editDistance(e, r) <= Math.max(2, Math.floor(0.4 * Math.min(e.length, r.length))));
+  // On compare sans l'en-tête générique (« château »…) : sinon deux vins différents paraissent proches.
+  const sansTete = (k) => { const [premier, ...reste] = k.split(' '); return reste.length && GENERIC_HEADS.includes(premier) ? reste.join(' ') : k; };
+  const ce = sansTete(e), cr = sansTete(r);
+  const proche = ce && cr && (soundKey(ce) === soundKey(cr) || editDistance(ce, cr) <= Math.max(2, Math.floor(0.4 * Math.min(ce.length, cr.length))));
   if (e && r && e !== r && !dansDico && mot && mot.length <= MEMORY_TEXT_MAX && e.length <= MEMORY_TEXT_MAX && (choisi || proche)) {
     const k = keyOf({ champ, entendu: e });
     return { v: 1, items: capMemory([...items.filter((it) => keyOf(it) !== k), { champ, entendu: e, mot, date: now }]) };
