@@ -997,3 +997,109 @@ export function correctField(field, heard, src = {}) {
   const source = etat === 'aucune' ? null : ms.find((m) => m.etat === etat).source;
   return { entendu, valeur: recolle(-1), etat, propositions, source };
 }
+
+// ---------- Mémoire des corrections ----------
+// Ce que l'utilisateur a corrigé à la main (« Talbo » → « Talbot »), pour ne pas lui refaire la même faute.
+// Les données viennent du localStorage ou d'une sauvegarde, parfois anciennes ou abîmées : aucune fonction ne lève.
+
+/** Nombre maximal de corrections retenues ; au-delà, les plus anciennes tombent. */
+export const MEMORY_MAX = 500;
+const MEMORY_CHAMPS = ['nom', 'appellation', 'region', 'cepage'];
+const MEMORY_TEXT_MAX = 200;
+
+const emptyMemory = () => ({ v: 1, items: [] });
+const keyOf = (it) => `${it.champ}\u0000${it.entendu}`;
+
+/** Garde les `MEMORY_MAX` entrées les plus récentes (tri stable : à date égale, l'ordre d'arrivée compte). */
+function capMemory(items) {
+  if (items.length <= MEMORY_MAX) return items;
+  return items.map((it, i) => ({ it, i })).sort((a, b) => a.it.date - b.it.date || a.i - b.i)
+    .slice(items.length - MEMORY_MAX).sort((a, b) => a.i - b.i).map((x) => x.it);
+}
+
+/**
+ * Lit une mémoire stockée (chaîne JSON ou objet). Tout ce qui est illisible, d'une autre version ou mal formé
+ * est ignoré : on repart d'une mémoire vide plutôt que de planter.
+ * @param {unknown} raw
+ * @returns {{ v: 1, items: Array<{ champ: string, entendu: string, mot: string, date: number }> }}
+ */
+export function readMemory(raw) {
+  try {
+    const obj = typeof raw === 'string' ? JSON.parse(raw) : raw;
+    if (!obj || typeof obj !== 'object' || obj.v !== 1 || !Array.isArray(obj.items)) return emptyMemory();
+    const byKey = new Map();
+    for (const it of obj.items) {
+      if (!it || typeof it !== 'object') continue;
+      const { champ, entendu, mot } = it;
+      if (!MEMORY_CHAMPS.includes(champ)) continue;
+      if (typeof entendu !== 'string' || typeof mot !== 'string') continue;
+      if (!entendu || !mot || entendu.length > MEMORY_TEXT_MAX || mot.length > MEMORY_TEXT_MAX) continue;
+      const date = Number.isFinite(it.date) ? it.date : 0;
+      const e = { champ, entendu, mot, date };
+      byKey.set(keyOf(e), e);
+    }
+    return { v: 1, items: capMemory([...byKey.values()]) };
+  } catch {
+    return emptyMemory();
+  }
+}
+
+/**
+ * Table « entendu → mot » d'un champ, à donner à `matchValue({ memory })`.
+ * @param {{ items: Array<{ champ: string, entendu: string, mot: string }> }} mem
+ * @param {string} champ
+ * @returns {Map<string, string>}
+ */
+export function memoryMap(mem, champ) {
+  const map = new Map();
+  for (const it of mem?.items || []) if (it.champ === champ) map.set(it.entendu, it.mot);
+  return map;
+}
+
+/**
+ * Tire les leçons d'un enregistrement : retourne une nouvelle mémoire (l'ancienne n'est pas modifiée).
+ * Enregistrer X efface d'abord « X → … » (l'utilisateur renonce à la correction). On ne retient « entendu → enregistre »
+ * que si c'est bien une faute corrigée (même son, proche, ou proposition choisie), jamais une valeur du dictionnaire.
+ * @param {{ items: Array<object> }} mem
+ * @param {{ champ: string, entendu: string, enregistre: string, choisi?: boolean, dansDico?: boolean }} info
+ * @param {number} now
+ * @returns {{ v: 1, items: Array<{ champ: string, entendu: string, mot: string, date: number }> }}
+ */
+export function learn(mem, { champ, entendu, enregistre, choisi = false, dansDico = false } = {}, now = Date.now()) {
+  const base = readMemory(mem);
+  if (!MEMORY_CHAMPS.includes(champ)) return base;
+  const e = normKey(entendu ?? '');
+  const r = normKey(enregistre ?? '');
+  const items = base.items.filter((it) => !(it.champ === champ && it.entendu === r));
+  const mot = String(enregistre ?? '').trim();
+  // Seuil sur le texte le plus court : deux vins différents de même forme (Margaux / Talbot) ne passent pas.
+  const proche = e && r && (soundKey(e) === soundKey(r) || editDistance(e, r) <= Math.max(2, Math.floor(0.4 * Math.min(e.length, r.length))));
+  if (e && r && e !== r && !dansDico && mot && mot.length <= MEMORY_TEXT_MAX && e.length <= MEMORY_TEXT_MAX && (choisi || proche)) {
+    const k = keyOf({ champ, entendu: e });
+    return { v: 1, items: capMemory([...items.filter((it) => keyOf(it) !== k), { champ, entendu: e, mot, date: now }]) };
+  }
+  return { v: 1, items };
+}
+
+/**
+ * Oublie la correction « entendu → … » d'un champ (bouton « Remettre »).
+ * @param {{ items: Array<object> }} mem
+ * @param {string} champ
+ * @param {string} entendu
+ */
+export function forget(mem, champ, entendu) {
+  const e = normKey(entendu ?? '');
+  const base = readMemory(mem);
+  return { v: 1, items: base.items.filter((it) => !(it.champ === champ && it.entendu === e)) };
+}
+
+/**
+ * Réunit deux mémoires (sauvegarde + appareil) : rien n'est perdu, `other` l'emporte à clé égale.
+ * @param {{ items: Array<object> }} local
+ * @param {{ items: Array<object> }} other
+ */
+export function mergeMemory(local, other) {
+  const byKey = new Map();
+  for (const it of [...readMemory(local).items, ...readMemory(other).items]) byKey.set(keyOf(it), it);
+  return { v: 1, items: capMemory([...byKey.values()]) };
+}

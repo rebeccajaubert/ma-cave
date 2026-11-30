@@ -1,7 +1,7 @@
 // Tests de la correction des noms : clés de comparaison, distance, casse d'affichage, rapprochement (lib.js).
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { normKey, soundKey, editDistance, displayCase, GENERIC_HEADS, buildIndex, matchValue, correctField, MATCH_MAX } from '../js/lib.js';
+import { normKey, soundKey, editDistance, displayCase, GENERIC_HEADS, buildIndex, matchValue, correctField, MATCH_MAX, MEMORY_MAX, readMemory, memoryMap, learn, forget, mergeMemory } from '../js/lib.js';
 
 test('normKey : accents, casse, ponctuation, Saint', () => {
   assert.equal(normKey('  Château  Pichon-Longueville  '), 'chateau pichon longueville');
@@ -150,4 +150,42 @@ test('matchValue : cave et dictionnaire à égalité sur deux noms différents �
   const m = matchValue('Château Talbo', { cave: cave(['Château Talbot']), dict: dict(['Château Talbos']) });
   assert.equal(m.etat, 'doute');
   assert.deepEqual(m.propositions, ['Château Talbot', 'Château Talbos']);
+});
+
+test('learn : retient une faute corrigée à la main', () => {
+  const m = learn(readMemory(null), { champ: 'nom', entendu: 'Château Talbo', enregistre: 'Château Talbot' }, 1);
+  assert.equal(memoryMap(m, 'nom').get('chateau talbo'), 'Château Talbot');
+});
+test('learn : ne retient pas un autre vin retapé', () => {
+  const m = learn(readMemory(null), { champ: 'nom', entendu: 'Château Margaux', enregistre: 'Château Talbot' }, 1);
+  assert.equal(m.items.length, 0);
+});
+test('learn : choisi dans les propositions → retenu même si éloigné', () => {
+  assert.equal(learn(readMemory(null), { champ: 'nom', entendu: 'Pichon Baron', enregistre: 'Château Pichon Longueville Baron', choisi: true }, 1).items.length, 1);
+});
+test('learn : jamais une valeur du dictionnaire', () => {
+  assert.equal(learn(readMemory(null), { champ: 'nom', entendu: 'Château Lagrange', enregistre: 'Château La Grange', dansDico: true }, 1).items.length, 0);
+});
+test('learn : enregistrer X efface « X → … »', () => {
+  let m = learn(readMemory(null), { champ: 'nom', entendu: 'Château Talbo', enregistre: 'Château Talbot' }, 1);
+  m = learn(m, { champ: 'nom', entendu: 'Château Talbo', enregistre: 'Château Talbo' }, 2);
+  assert.equal(m.items.length, 0);
+});
+test('readMemory : illisible ou mal formé → vide, sans erreur', () => {
+  for (const raw of ['{', '[]', '{"v":2,"items":[]}', { v: 1, items: [{ champ: 'prix', entendu: 'a', mot: 'b' }] }, 42]) assert.deepEqual(readMemory(raw).items, []);
+});
+test('mergeMemory : la sauvegarde l\'emporte, rien n\'est perdu', () => {
+  const a = learn(readMemory(null), { champ: 'nom', entendu: 'Talbo', enregistre: 'Talbot' }, 1);
+  const b = learn(readMemory(null), { champ: 'region', entendu: 'Bourgone', enregistre: 'Bourgogne' }, 2);
+  assert.equal(mergeMemory(a, b).items.length, 2);
+});
+test('learn : bornée à MEMORY_MAX, les plus anciennes tombent', () => {
+  let m = readMemory(null);
+  for (let i = 0; i <= MEMORY_MAX; i++) m = learn(m, { champ: 'nom', entendu: `Talbo${i}x`, enregistre: `Talbo${i}`, choisi: true }, i);
+  assert.equal(m.items.length, MEMORY_MAX); assert.ok(!m.items.some((x) => x.date === 0));
+});
+test('forget : oublie une entrée, sans muter', () => {
+  const m = learn(readMemory(null), { champ: 'nom', entendu: 'Château Talbo', enregistre: 'Château Talbot' }, 1);
+  assert.equal(forget(m, 'nom', 'Château Talbo').items.length, 0);
+  assert.equal(m.items.length, 1);
 });
