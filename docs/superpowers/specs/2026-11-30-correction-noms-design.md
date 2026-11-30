@@ -86,7 +86,8 @@ Pour chaque champ (nom, appellation, région, cépage) :
 3. **Dictionnaire de départ** (`js/vocab.js`).
 
 En dehors de la mémoire, une valeur comprise qui correspond **exactement** (après normalisation) à une valeur connue
-n'est jamais corrigée : on reprend seulement l'orthographe connue (accents, majuscules), la cave avant le dictionnaire.
+n'est jamais corrigée : on reprend seulement l'orthographe de la cave (accents, majuscules) si elle existe ; sinon on
+garde ce qu'a écrit Gemini.
 C'est ce qui protège deux vins voisins : « Château Lagrange » existant n'est jamais transformé en « Château La Grange ».
 
 **Fautes déjà enregistrées** (décision du réalisateur, à vérifier par l'utilisateur) : une fiche mal orthographiée
@@ -178,20 +179,38 @@ Nom : [ Château Lagrang            ]
 
 ### 6. Dictionnaire de départ (`js/vocab.js`)
 
-Données seulement, en orthographe soignée, tirées de listes officielles ou de référence :
+Il n'existe pas de liste ouverte et exhaustive des domaines (vérifié le 2026-11-30). **Décision de l'utilisateur** :
+partir des listes qui s'en rapprochent le plus, les fusionner une fois pour toutes en **une seule liste propre**,
+versionnée dans le dépôt ; les corrections de l'utilisateur (mémoire) et sa cave passent avant elle en cas de conflit.
 
-- **Appellations** : AOC/AOP de vins français (INAO), plus les grandes appellations étrangères courantes.
-- **Cépages** : cépages courants (liste officielle française des variétés + grands cépages étrangers).
+Contenu :
+
+- **Appellations** : AOC/AOP de vins (INAO / data.gouv.fr), plus les grandes appellations étrangères courantes.
+- **Cépages** : liste officielle française des variétés + grands cépages étrangers.
 - **Régions** : régions viticoles françaises et grandes régions étrangères.
-- **Noms** : crus classés (Médoc 1855, Sauternes-Barsac 1855, Graves, Saint-Émilion), grands Pomerol, grandes maisons
-  de Champagne, domaines très connus de Bourgogne, Rhône, Loire, Alsace.
+- **Noms de domaines**, fusion de :
+  - classements officiels (Médoc et Sauternes-Barsac 1855, Graves, Saint-Émilion) : orthographe de référence ;
+  - **Wikidata** (domaines viticoles, ~2 000 dans le monde, licence CC0) ;
+  - **Répertoire SIRENE de l'INSEE** (entreprises de culture de la vigne et de vinification, licence Ouverte Etalab :
+    citer la source), **personnes morales seulement** — jamais d'entrepreneur individuel (ce sont des noms de
+    particuliers), ni d'unité dont la diffusion est restreinte ; forme juridique retirée (« SCEA », « EARL »,
+    « GAEC »…) ; on ne garde que les noms qui ressemblent à un nom de vin (Château, Domaine, Clos, Mas, Maison,
+    Champagne, Vignobles, Cave…, ou une enseigne), pas un simple nom de famille.
 
-**Source** (décision du réalisateur) : chaque liste est **reprise d'une source en ligne** (INAO / data.gouv.fr,
-pages de référence des classements), jamais écrite de mémoire ; la source est notée en commentaire en tête de chaque
-liste. Les « domaines très connus » sans liste officielle sont bornés (quelques dizaines par région au plus) et ne
-viennent que d'une source consultée.
+**Nettoyage** (fait une fois, par un script gardé dans le dépôt pour pouvoir refaire la liste) : doublons fusionnés
+après normalisation, en gardant la meilleure graphie (classements, puis Wikidata, puis SIRENE). Les majuscules ne
+sont jamais bloquantes : **toute comparaison se fait en minuscules sans accents** ; à l'affichage, une valeur venue
+du dictionnaire prend une majuscule à chaque mot, sauf les petits mots (de, du, des, la, le, les, l', d', et, en,
+sur, sous) qui restent en minuscules hors début. SIRENE n'a pas d'accents : une entrée qui n'existe que là est gardée
+sans accents (une faute d'accent n'est pas bloquante) ; si Gemini a écrit le même nom avec des accents, on garde ceux
+de Gemini (correspondance exacte → aucune correction).
 
-Vérification : chaque liste est relue ; un test vérifie l'absence de doublons après normalisation et l'absence de
+**Dans l'app** : fichier de données `js/vocab.js` (ou fichier JSON chargé à la demande), chargé seulement au moment
+d'une lecture par Gemini, pour ne pas ralentir l'ouverture de l'app ; ajouté à `APP_FILES` pour marcher hors ligne.
+Le rapprochement doit rester rapide sur iPhone avec plusieurs dizaines de milliers de noms (préfiltrage par longueur
+ou par clé de son). Source et date de chaque liste notées en tête du fichier et dans le README.
+
+Vérification : un échantillon de chaque source est relu ; un test vérifie l'absence de doublons après normalisation et l'absence de
 paires « trop proches » qui rendraient une correction ambiguë sans qu'on l'ait voulu (elles doivent alors aboutir à
 des propositions, jamais à une correction seule).
 
