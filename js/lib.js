@@ -792,20 +792,33 @@ export function soundKey(s) {
  * et transposition de deux lettres voisines comptées 1 (faute de frappe fréquente).
  * @param {string} a
  * @param {string} b
+ * @param {number} [limit] si donné, s'arrête dès que la distance dépasse `limit` et renvoie `limit + 1`
+ *   (le rapprochement compare à des milliers de noms : inutile de finir le calcul pour un nom trop loin)
  * @returns {number}
  */
-export function editDistance(a, b) {
+export function editDistance(a, b, limit = Infinity) {
   const m = a.length, n = b.length;
-  const d = Array.from({ length: m + 1 }, (_, i) => [i, ...new Array(n).fill(0)]);
-  for (let j = 1; j <= n; j++) d[0][j] = j;
+  if (Math.abs(m - n) > limit) return limit + 1;
+  // Trois lignes glissantes au lieu de toute la matrice : appelée des milliers de fois par rapprochement.
+  let prev2 = new Array(n + 1).fill(0), prev = Array.from({ length: n + 1 }, (_, j) => j), cur = new Array(n + 1);
+  let prevMin = 0;
   for (let i = 1; i <= m; i++) {
+    cur[0] = i;
+    let rowMin = i;
     for (let j = 1; j <= n; j++) {
       const cost = a[i - 1] === b[j - 1] ? 0 : 1;
-      d[i][j] = Math.min(d[i - 1][j] + 1, d[i][j - 1] + 1, d[i - 1][j - 1] + cost);
-      if (i > 1 && j > 1 && a[i - 1] === b[j - 2] && a[i - 2] === b[j - 1]) d[i][j] = Math.min(d[i][j], d[i - 2][j - 2] + 1);
+      let v = Math.min(prev[j] + 1, cur[j - 1] + 1, prev[j - 1] + cost);
+      if (i > 1 && j > 1 && a[i - 1] === b[j - 2] && a[i - 2] === b[j - 1]) v = Math.min(v, prev2[j - 2] + 1);
+      cur[j] = v;
+      if (v < rowMin) rowMin = v;
     }
+    // Chaque case vient de la ligne précédente, ou de l'avant-dernière (transposition, +1) :
+    // si ces deux lignes dépassent déjà `limit`, toutes les suivantes aussi.
+    if (rowMin > limit && prevMin > limit) return limit + 1;
+    prevMin = rowMin;
+    [prev2, prev, cur] = [prev, cur, prev2];
   }
-  return d[m][n];
+  return prev[n] > limit ? limit + 1 : prev[n];
 }
 
 /**
@@ -823,4 +836,147 @@ export function displayCase(s) {
     if (m) return (i === 0 ? cap(m[1]) : m[1]) + cap(m[2]);
     return cap(w);
   }).join(' ');
+}
+
+// ---------- Rapprochement d'une valeur ----------
+
+/** Nombre de propositions montrées au plus sous un champ (au-delà, l'écran d'iPhone devient illisible). */
+export const MATCH_MAX = 3;
+
+/**
+ * Découpe une clé normalisée en mot générique de tête et reste (« chateau talbot » → « chateau » + « talbot »).
+ * Un mot seul n'est jamais un mot de tête : « Champagne » tout court reste un nom à part entière.
+ */
+function splitHead(key) {
+  const i = key.indexOf(' ');
+  if (i > 0 && GENERIC_HEADS.includes(key.slice(0, i))) return { head: key.slice(0, i), core: key.slice(i + 1) };
+  return { head: '', core: key };
+}
+
+/** Écart toléré selon la longueur utile : une lettre sur un nom court change souvent de vin, pas sur un long. */
+const maxDist = (L) => (L <= 4 ? 0 : L <= 7 ? 1 : L <= 12 ? 2 : 3);
+
+/**
+ * Prépare une liste de noms (cave ou dictionnaire) pour des rapprochements rapides sur iPhone :
+ * dédoublonnée par `normKey` (première graphie gardée), avec pour chaque nom sa clé, son mot de tête,
+ * le reste du nom (`core`) et la clé de son de ce reste. `byLen` regroupe par longueur du reste pour
+ * ne comparer qu'aux longueurs voisines (la distance d'édition est au moins l'écart de longueur).
+ * @param {string[]} values
+ * @returns {{ entries: object[], byKey: Map<string, object>, bySound: Map<string, object[]>, byLen: Map<number, object[]> }}
+ */
+export function buildIndex(values) {
+  const entries = [], byKey = new Map(), bySound = new Map(), byLen = new Map();
+  for (const v of values || []) {
+    const value = String(v ?? '').trim();
+    const key = normKey(value);
+    if (!key || byKey.has(key)) continue;
+    const { head, core } = splitHead(key);
+    const e = { value, key, head, core, sound: soundKey(core) };
+    entries.push(e);
+    byKey.set(key, e);
+    if (e.sound) { if (!bySound.has(e.sound)) bySound.set(e.sound, []); bySound.get(e.sound).push(e); }
+    if (!byLen.has(core.length)) byLen.set(core.length, []);
+    byLen.get(core.length).push(e);
+  }
+  return { entries, byKey, bySound, byLen };
+}
+
+/**
+ * Graphie à afficher d'un nom du dictionnaire : les listes officielles (SIRENE) écrivent tout en majuscules,
+ * on les remet en casse de nom ; une graphie déjà soignée (« Château Pichon-Longueville ») est gardée.
+ */
+function dictDisplay(v) {
+  return v === v.toUpperCase() || v === v.toLowerCase() ? displayCase(v) : v;
+}
+
+/**
+ * Rapproche un nom entendu (voix) ou lu (photo) des noms connus : mémoire des corrections, puis cave,
+ * puis dictionnaire. Ne corrige seul (`sure`) que si un seul nom se détache nettement ; sinon propose
+ * (`doute`) sans rien changer : remplacer un vin par son voisin serait pire que garder la faute.
+ * - `aucune` : rien à corriger ; `valeur` = graphie de la cave si le nom y est tel quel, sinon `heard`.
+ * - `sure` : `valeur` = nom corrigé ; `propositions` = les autres candidats (sans le nom retenu), pour changer d'avis.
+ * - `doute` : `valeur` = `heard` inchangé ; `propositions` = les plus proches d'abord, la cave d'abord à égalité.
+ * @param {string} heard
+ * @param {{ memory?: Map<string, string>, cave?: object, dict?: object }} src index de `buildIndex` ;
+ *   `memory` : `normKey(entendu)` → nom retenu
+ * @returns {{ entendu: string, valeur: string, etat: 'aucune'|'sure'|'doute', propositions: string[], source: 'memoire'|'cave'|'dico'|null }}
+ */
+export function matchValue(heard, src = {}) {
+  const entendu = String(heard ?? '');
+  const none = (valeur = entendu) => ({ entendu, valeur, etat: 'aucune', propositions: [], source: null });
+  const key = normKey(entendu);
+  if (!entendu.trim() || !key) return none();
+  // La mémoire d'abord : c'est l'utilisateur qui a tranché, même contre une vieille faute restée dans la cave.
+  const remembered = src.memory?.get(key);
+  if (remembered) return { entendu, valeur: remembered, etat: 'sure', propositions: [], source: 'memoire' };
+  // Un nom connu tel quel n'est jamais remplacé par un voisin (« Lagrange » existe, « La Grange » aussi).
+  const inCave = src.cave?.byKey.get(key);
+  if (inCave) return none(inCave.value);
+  if (src.dict?.byKey.has(key)) return none();
+
+  const { head, core } = splitHead(key);
+  const max = maxDist(core.replace(/ /g, '').length);
+  const sound = soundKey(core);
+  // Candidats par nom normalisé : la cave d'abord, pour qu'une même graphie du dictionnaire ne fasse
+  // pas « concurrence » au nom de la cave (sinon on n'aurait jamais de gagnant unique).
+  const found = new Map();
+  const collect = (index, source) => {
+    if (!index) return;
+    const consider = (e, score) => {
+      // Déjà retenu (par le son, ou par la cave pour une même clé) ou trop loin même pour une proposition.
+      if (found.has(e.key) || score > max + 1) return;
+      // Deux mots de tête différents (« Domaine X » / « Château X ») : jamais corrigé seul, au plus proposé.
+      found.set(e.key, { e, source, score, mixed: !!(head && e.head && head !== e.head) });
+    };
+    // Même clé de son : la faute de la voix (« Tal Beau » / « Talbot »), comptée comme un écart nul.
+    if (sound) for (const e of index.bySound.get(sound) || []) consider(e, 0);
+    // Préfiltre par longueur : la distance d'édition vaut au moins l'écart de longueur, inutile de
+    // comparer aux noms plus éloignés que l'écart toléré pour une proposition (max + 1).
+    for (let len = core.length - max - 1; len <= core.length + max + 1; len++) {
+      for (const e of index.byLen.get(len) || []) if (!found.has(e.key)) consider(e, editDistance(core, e.core, max + 1));
+    }
+  };
+  collect(src.cave, 'cave');
+  collect(src.dict, 'dico');
+  if (!found.size) return none();
+
+  const order = { cave: 0, dico: 1 };
+  const ranked = [...found.values()].sort((a, b) => a.score - b.score || order[a.source] - order[b.source]);
+  const shown = (c) => (c.source === 'dico' ? dictDisplay(c.e.value) : c.e.value);
+  const [best, next] = ranked;
+  // Sûr : le meilleur est assez proche, sans mot de tête contradictoire, et le suivant nettement plus loin.
+  if (best.score <= max && !best.mixed && (!next || next.score >= best.score + 2)) {
+    return { entendu, valeur: shown(best), etat: 'sure', propositions: ranked.slice(1, MATCH_MAX + 1).map(shown), source: best.source };
+  }
+  return { entendu, valeur: entendu, etat: 'doute', propositions: ranked.slice(0, MATCH_MAX).map(shown), source: best.source };
+}
+
+/** Prudence d'un état : un champ douteux l'emporte sur un champ corrigé, qui l'emporte sur rien. */
+const ETAT_RANK = { aucune: 0, sure: 1, doute: 2 };
+
+/**
+ * Rapproche la valeur d'un champ. Pour `cepage`, chaque cépage (séparé par « , » ou « et ») est rapproché
+ * à part puis recollé avec « , » ; l'état est le plus prudent des parties. Les propositions sont celles de
+ * la première partie concernée, données pour tout le champ (les autres cépages gardés), car choisir une
+ * proposition remplace tout le champ.
+ * @param {string} field nom du champ de la fiche (`nom`, `appellation`, `region`, `cepage`…)
+ * @param {string} heard
+ * @param {{ memory?: Map<string, string>, cave?: object, dict?: object }} src
+ * @returns {{ entendu: string, valeur: string, etat: 'aucune'|'sure'|'doute', propositions: string[], source: 'memoire'|'cave'|'dico'|null }}
+ */
+export function correctField(field, heard, src = {}) {
+  const entendu = String(heard ?? '');
+  const parts = field === 'cepage' ? entendu.split(/\s*,\s*|\s+et\s+/i).map((p) => p.trim()).filter(Boolean) : [];
+  if (parts.length < 2) return matchValue(entendu, src);
+  const ms = parts.map((p) => matchValue(p, src));
+  const etat = ms.reduce((acc, m) => (ETAT_RANK[m.etat] > ETAT_RANK[acc] ? m.etat : acc), 'aucune');
+  // Rien de changé : on rend le texte tel qu'il a été dit (« Merlot et Syrah » ne devient pas « Merlot, Syrah »).
+  if (etat === 'aucune' && ms.every((m, i) => m.valeur === parts[i])) {
+    return { entendu, valeur: entendu, etat, propositions: [], source: null };
+  }
+  const recolle = (i, v) => ms.map((m, j) => (j === i ? v : m.valeur)).join(', ');
+  const lead = ms.findIndex((m) => m.etat === etat && m.propositions.length);
+  const propositions = lead < 0 ? [] : [...new Set(ms[lead].propositions.map((p) => recolle(lead, p)))];
+  const source = etat === 'aucune' ? null : ms.find((m) => m.etat === etat).source;
+  return { entendu, valeur: recolle(-1), etat, propositions, source };
 }

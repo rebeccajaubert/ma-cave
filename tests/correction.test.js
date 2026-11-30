@@ -1,7 +1,7 @@
-// Tests de la correction des noms : clés de comparaison, distance, casse d'affichage (lib.js).
+// Tests de la correction des noms : clés de comparaison, distance, casse d'affichage, rapprochement (lib.js).
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { normKey, soundKey, editDistance, displayCase, GENERIC_HEADS } from '../js/lib.js';
+import { normKey, soundKey, editDistance, displayCase, GENERIC_HEADS, buildIndex, matchValue, correctField, MATCH_MAX } from '../js/lib.js';
 
 test('normKey : accents, casse, ponctuation, Saint', () => {
   assert.equal(normKey('  Château  Pichon-Longueville  '), 'chateau pichon longueville');
@@ -28,6 +28,13 @@ test('editDistance : insertion, substitution, transposition', () => {
   assert.equal(editDistance('abc', 'axc'), 1);
 });
 
+test('editDistance : avec une limite, s\'arrête à limite + 1', () => {
+  assert.equal(editDistance('talbot', 'margaux', 2), 3);
+  assert.equal(editDistance('talbo', 'talbot', 2), 1);
+  assert.equal(editDistance('a', 'abcdef', 1), 2);
+  assert.equal(editDistance('merlto', 'merlot', 1), 1);
+});
+
 test('displayCase : majuscules par mot, petits mots en minuscules', () => {
   assert.equal(displayCase('CHATEAU DE LA RIVIERE'), 'Chateau de la Riviere');
   assert.equal(displayCase("chateau de l'hospital"), "Chateau de l'Hospital");
@@ -37,4 +44,90 @@ test('displayCase : majuscules par mot, petits mots en minuscules', () => {
 
 test('GENERIC_HEADS : mots génériques de tête', () => {
   assert.ok(GENERIC_HEADS.includes('chateau') && GENERIC_HEADS.includes('cellier'));
+});
+
+// ---------- Rapprochement d'une valeur ----------
+
+const cave = (l) => buildIndex(l), dict = (l) => buildIndex(l);
+test('matchValue : faute courte corrigée d\'après la cave', () => {
+  const m = matchValue('Château Talbo', { cave: cave(['Château Talbot']) });
+  assert.deepEqual([m.etat, m.valeur, m.source], ['sure', 'Château Talbot', 'cave']);
+});
+test('matchValue : faute de la voix rattrapée par le son', () => {
+  assert.equal(matchValue('Château Tal Beau', { dict: dict(['Château Talbot']) }).valeur, 'Château Talbot');
+});
+test('matchValue : « Talbot » seul retrouve « Château Talbot »', () => {
+  assert.equal(matchValue('Talbot', { cave: cave(['Château Talbot']) }).etat, 'sure');
+});
+test('matchValue : un nom connu exact n\'est jamais remplacé par son voisin', () => {
+  const d = dict(['Château Lagrange', 'Château La Grange']);
+  assert.equal(matchValue('Château Lagrange', { dict: d }).etat, 'aucune');
+  assert.equal(matchValue('Château Margaux', { dict: dict(['Château Margaux', 'Château Marquis de Terme']) }).etat, 'aucune');
+});
+test('matchValue : deux voisins → propositions, pas de correction', () => {
+  const m = matchValue('Château Lagrang', { dict: dict(['Château Lagrange', 'Château La Grange']) });
+  assert.equal(m.etat, 'doute'); assert.equal(m.valeur, 'Château Lagrang');
+  assert.deepEqual(new Set(m.propositions), new Set(['Château Lagrange', 'Château La Grange']));
+});
+test('matchValue : un vin absent du dictionnaire n\'est pas imposé', () => {
+  // « Lafont » (réel, absent) entre deux voisins aussi proches : proposé, jamais imposé
+  const m = matchValue('Château Lafont', { dict: dict(['Château Lafon', 'Château Lafond']) });
+  assert.notEqual(m.etat, 'sure');
+  assert.deepEqual(new Set(m.propositions), new Set(['Château Lafon', 'Château Lafond']));
+});
+test('matchValue : Domaine X n\'est jamais changé seul en Château X', () => {
+  assert.notEqual(matchValue('Domaine Leflaive', { dict: dict(['Château Leflaive']) }).etat, 'sure');
+});
+test('matchValue : la mémoire passe avant une vieille faute de la cave', () => {
+  const memory = new Map([[normKey('Château Talbo'), 'Château Talbot']]);
+  const m = matchValue('Château Talbo', { memory, cave: cave(['Château Talbo']) });
+  assert.deepEqual([m.etat, m.valeur, m.source], ['sure', 'Château Talbot', 'memoire']);
+});
+test('matchValue : correspondance exacte → graphie de la cave', () => {
+  const m = matchValue('chateau talbot', { cave: cave(['Château Talbot']) });
+  assert.deepEqual([m.etat, m.valeur], ['aucune', 'Château Talbot']);
+});
+test('matchValue : la cave passe avant le dictionnaire', () => {
+  assert.equal(matchValue('Bourgone', { cave: cave(['Bourgogne']), dict: dict(['Bourgogne']) }).source, 'cave');
+});
+test('matchValue : valeur vide → rien', () => {
+  assert.equal(matchValue('   ', { dict: dict(['Bordeaux']) }).etat, 'aucune');
+});
+test('matchValue : nom SIRENE en majuscules affiché proprement', () => {
+  assert.equal(matchValue('Chateau de la Rivierre', { dict: dict(['CHATEAU DE LA RIVIERE']) }).valeur, 'Chateau de la Riviere');
+});
+test('correctField : cépages corrigés un par un', () => {
+  const m = correctField('cepage', 'Merlot, Cabernet Sovignon', { dict: dict(['Merlot', 'Cabernet Sauvignon', 'Cabernet Franc']) });
+  assert.deepEqual([m.etat, m.valeur], ['sure', 'Merlot, Cabernet Sauvignon']);
+});
+
+// Cas laissés au réalisateur par la consigne (choix documentés dans lib.js).
+test('matchValue : correction sûre → les autres candidats restent proposés, sans le gagnant', () => {
+  // « talbas » est à 2 lettres de « talbo » : assez loin pour ne pas empêcher la correction, mais proposé
+  const m = matchValue('Château Talbo', { dict: dict(['Château Talbot', 'Château Talbas']) });
+  assert.deepEqual([m.etat, m.valeur, m.propositions], ['sure', 'Château Talbot', ['Château Talbas']]);
+});
+test('matchValue : rien d\'approchant → valeur entendue telle quelle', () => {
+  const m = matchValue('Pétrus', { cave: cave(['Château Talbot']), dict: dict(['Bourgogne']) });
+  assert.deepEqual([m.etat, m.valeur, m.propositions, m.source], ['aucune', 'Pétrus', [], null]);
+});
+test('matchValue : au plus MATCH_MAX propositions, sans doublon', () => {
+  const m = matchValue('Malbeck', { cave: cave(['Malbec']), dict: dict(['MALBEC', 'Malbek', 'Malbecq', 'Malbecc', 'Malbecque']) });
+  assert.equal(m.etat, 'doute');
+  assert.equal(m.propositions.length, MATCH_MAX);              // quatre candidats à égalité : trois gardés
+  assert.equal(m.propositions[0], 'Malbec');                   // la cave d'abord, la variante du dictionnaire écartée
+  assert.equal(new Set(m.propositions.map(normKey)).size, m.propositions.length);
+});
+test('correctField : cépages sans correction → texte entendu gardé tel quel', () => {
+  const m = correctField('cepage', 'Merlot et Syrah', { dict: dict(['Merlot', 'Syrah']) });
+  assert.deepEqual([m.etat, m.valeur], ['aucune', 'Merlot et Syrah']);
+});
+test('correctField : cépage douteux → propositions pour tout le champ', () => {
+  // Choisir une proposition remplit tout le champ : elle doit garder les autres cépages.
+  const m = correctField('cepage', 'Merlot, Malbeck', { dict: dict(['Merlot', 'Malbec', 'Malbek']) });
+  assert.deepEqual([m.etat, m.valeur, m.entendu], ['doute', 'Merlot, Malbeck', 'Merlot, Malbeck']);
+  assert.deepEqual(new Set(m.propositions), new Set(['Merlot, Malbec', 'Merlot, Malbek']));
+});
+test('correctField : autre champ → rapprochement simple', () => {
+  assert.equal(correctField('nom', 'Château Talbo', { cave: cave(['Château Talbot']) }).valeur, 'Château Talbot');
 });
