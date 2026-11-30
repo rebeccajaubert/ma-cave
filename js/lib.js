@@ -748,3 +748,78 @@ export function straightWallHeight(R, points) {
   for (const { x, top } of points) h = Math.max(h, top + 0.1 - Math.sqrt(Math.max(0, R * R - x * x)));
   return h;
 }
+
+// ---------- Correction des noms ----------
+
+/** Mots qui ouvrent un nom sans l'identifier (« Château Talbot » : seul « Talbot » compte). */
+export const GENERIC_HEADS = ['chateau', 'domaine', 'clos', 'mas', 'maison', 'champagne', 'vignobles', 'cave', 'cellier'];
+
+/**
+ * Clé de comparaison d'un nom : sans accents ni majuscules, ponctuation / tirets / apostrophes
+ * remplacés par des espaces, « st » / « ste » développés (la voix dit « Saint », l'étiquette écrit « St »).
+ * @param {string} s
+ * @returns {string}
+ */
+export function normKey(s) {
+  return norm(s).replace(/[^a-z0-9]+/g, ' ').trim().split(' ')
+    .map((w) => (w === 'st' ? 'saint' : w === 'ste' ? 'sainte' : w)).join(' ').trim();
+}
+
+/**
+ * Clé de son (français) : deux écritures qui se prononcent pareil donnent la même clé.
+ * Sert à rattraper les fautes de la dictée (« Tal Beau » / « Talbot »).
+ * @param {string} s
+ * @returns {string}
+ */
+export function soundKey(s) {
+  let k = normKey(s).replace(/ /g, '');
+  k = k.replace(/eau|au/g, 'o')                     // « beau », « sauvignon » → o
+    .replace(/ph/g, 'f')
+    .replace(/qu|q/g, 'k')
+    .replace(/c(?=[aouàâ]|[^aeiouy]|$)/g, 'k')       // c dur : devant a o u, une consonne ou en fin
+    .replace(/c/g, 's')                              // c doux restant (devant e i y)
+    .replace(/y/g, 'i')
+    .replace(/(?<!c)h/g, '')                         // h muet, sauf dans « ch »
+    .replace(/(ez|er|et)$/, 'e')                     // « fumer », « fumet » → fume
+    .replace(/(.)\1+/g, '$1')                        // lettres doublées
+    .replace(/[tsxdp]+$/, '');                       // consonnes finales muettes
+  return k;
+}
+
+/**
+ * Distance de Damerau-Levenshtein (restreinte) : insertion, suppression, substitution,
+ * et transposition de deux lettres voisines comptées 1 (faute de frappe fréquente).
+ * @param {string} a
+ * @param {string} b
+ * @returns {number}
+ */
+export function editDistance(a, b) {
+  const m = a.length, n = b.length;
+  const d = Array.from({ length: m + 1 }, (_, i) => [i, ...new Array(n).fill(0)]);
+  for (let j = 1; j <= n; j++) d[0][j] = j;
+  for (let i = 1; i <= m; i++) {
+    for (let j = 1; j <= n; j++) {
+      const cost = a[i - 1] === b[j - 1] ? 0 : 1;
+      d[i][j] = Math.min(d[i - 1][j] + 1, d[i][j - 1] + 1, d[i - 1][j - 1] + cost);
+      if (i > 1 && j > 1 && a[i - 1] === b[j - 2] && a[i - 2] === b[j - 1]) d[i][j] = Math.min(d[i][j], d[i - 2][j - 2] + 1);
+    }
+  }
+  return d[m][n];
+}
+
+/**
+ * Casse d'affichage d'un nom : majuscule à chaque mot et après un trait d'union,
+ * petits mots (de, la, du…) en minuscules sauf en tête ; « l' » / « d' » restent collés au mot suivant.
+ * @param {string} s
+ * @returns {string}
+ */
+export function displayCase(s) {
+  const small = new Set(['de', 'du', 'des', 'la', 'le', 'les', 'et', 'en', 'sur', 'sous', 'aux', 'au', 'a', 'd', 'l']);
+  const cap = (w) => w.replace(/(^|-)(\p{L})/gu, (_, p, c) => p + c.toUpperCase());
+  return String(s ?? '').trim().toLowerCase().split(/\s+/).filter(Boolean).map((w, i) => {
+    if (i > 0 && small.has(w)) return w;
+    const m = w.match(/^([ld]['’])(.+)$/);           // « l'hospital » → « l'Hospital »
+    if (m) return (i === 0 ? cap(m[1]) : m[1]) + cap(m[2]);
+    return cap(w);
+  }).join(' ');
+}
