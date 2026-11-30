@@ -860,12 +860,15 @@ const maxDist = (L) => (L <= 4 ? 0 : L <= 7 ? 1 : L <= 12 ? 2 : 3);
  * Prépare une liste de noms (cave ou dictionnaire) pour des rapprochements rapides sur iPhone :
  * dédoublonnée par `normKey` (première graphie gardée), avec pour chaque nom sa clé, son mot de tête,
  * le reste du nom (`core`) et la clé de son de ce reste. `byLen` regroupe par longueur du reste pour
- * ne comparer qu'aux longueurs voisines (la distance d'édition est au moins l'écart de longueur).
+ * ne comparer qu'aux longueurs voisines (la distance d'édition est au moins l'écart de longueur) ;
+ * `byFirst` par premier mot du reste, pour retrouver vite les noms plus longs qui commencent pareil
+ * (« Lafite » → « Lafite Rothschild »), hors de la fenêtre de longueur.
  * @param {string[]} values
- * @returns {{ entries: object[], byKey: Map<string, object>, bySound: Map<string, object[]>, byLen: Map<number, object[]> }}
+ * @returns {{ entries: object[], byKey: Map<string, object>, bySound: Map<string, object[]>, byLen: Map<number, object[]>, byFirst: Map<string, object[]> }}
  */
 export function buildIndex(values) {
-  const entries = [], byKey = new Map(), bySound = new Map(), byLen = new Map();
+  const entries = [], byKey = new Map(), bySound = new Map(), byLen = new Map(), byFirst = new Map();
+  const add = (map, k, e) => { if (!map.has(k)) map.set(k, []); map.get(k).push(e); };
   for (const v of values || []) {
     const value = String(v ?? '').trim();
     const key = normKey(value);
@@ -874,11 +877,11 @@ export function buildIndex(values) {
     const e = { value, key, head, core, sound: soundKey(core) };
     entries.push(e);
     byKey.set(key, e);
-    if (e.sound) { if (!bySound.has(e.sound)) bySound.set(e.sound, []); bySound.get(e.sound).push(e); }
-    if (!byLen.has(core.length)) byLen.set(core.length, []);
-    byLen.get(core.length).push(e);
+    if (e.sound) add(bySound, e.sound, e);
+    add(byLen, core.length, e);
+    add(byFirst, core.split(' ')[0], e);
   }
-  return { entries, byKey, bySound, byLen };
+  return { entries, byKey, bySound, byLen, byFirst };
 }
 
 /**
@@ -928,12 +931,23 @@ export function matchValue(heard, src = {}) {
       // Deux mots de tête différents (« Domaine X » / « Château X ») : jamais corrigé seul, au plus proposé.
       found.set(e.key, { e, source, score, mixed: !!(head && e.head && head !== e.head) });
     };
-    // Même clé de son : la faute de la voix (« Tal Beau » / « Talbot »), comptée comme un écart nul.
-    if (sound) for (const e of index.bySound.get(sound) || []) consider(e, 0);
+    // Même clé de son : la faute de la voix (« Tal Beau » / « Talbot »), comptée comme un écart nul…
+    // sauf sur un nom très court, où des vins différents se prononcent pareil (« Cos » / « Cot ») :
+    // l'écart réel est alors compté, ce qui en fait au plus une proposition.
+    if (sound) for (const e of index.bySound.get(sound) || []) consider(e, max === 0 ? editDistance(core, e.core, 1) : 0);
     // Préfiltre par longueur : la distance d'édition vaut au moins l'écart de longueur, inutile de
     // comparer aux noms plus éloignés que l'écart toléré pour une proposition (max + 1).
     for (let len = core.length - max - 1; len <= core.length + max + 1; len++) {
       for (const e of index.byLen.get(len) || []) if (!found.has(e.key)) consider(e, editDistance(core, e.core, max + 1));
+    }
+    // Nom tronqué : « Lafite » peut être « Lafite Rothschild » autant qu'une faute pour « Lafitte ».
+    // Un nom connu qui commence par tous les mots entendus est un concurrent : proposé, et il empêche
+    // toute correction seule (il peut être bien plus long, donc hors de la fenêtre de longueur).
+    for (const e of index.byFirst.get(core.split(' ')[0]) || []) {
+      if (!e.core.startsWith(core + ' ')) continue;
+      const c = found.get(e.key);
+      if (c) c.prefix = true;
+      else found.set(e.key, { e, source, score: max + 1, mixed: !!(head && e.head && head !== e.head), prefix: true });
     }
   };
   collect(src.cave, 'cave');
@@ -944,8 +958,10 @@ export function matchValue(heard, src = {}) {
   const ranked = [...found.values()].sort((a, b) => a.score - b.score || order[a.source] - order[b.source]);
   const shown = (c) => (c.source === 'dico' ? dictDisplay(c.e.value) : c.e.value);
   const [best, next] = ranked;
-  // Sûr : le meilleur est assez proche, sans mot de tête contradictoire, et le suivant nettement plus loin.
-  if (best.score <= max && !best.mixed && (!next || next.score >= best.score + 2)) {
+  // Sûr : le meilleur est assez proche, sans mot de tête contradictoire, le suivant nettement plus loin,
+  // et aucun nom plus long qui commence comme ce qui a été entendu.
+  if (best.score <= max && !best.mixed && !best.prefix && (!next || next.score >= best.score + 2)
+    && !ranked.some((c) => c !== best && c.prefix)) {
     return { entendu, valeur: shown(best), etat: 'sure', propositions: ranked.slice(1, MATCH_MAX + 1).map(shown), source: best.source };
   }
   return { entendu, valeur: entendu, etat: 'doute', propositions: ranked.slice(0, MATCH_MAX).map(shown), source: best.source };
@@ -958,7 +974,8 @@ const ETAT_RANK = { aucune: 0, sure: 1, doute: 2 };
  * Rapproche la valeur d'un champ. Pour `cepage`, chaque cépage (séparé par « , » ou « et ») est rapproché
  * à part puis recollé avec « , » ; l'état est le plus prudent des parties. Les propositions sont celles de
  * la première partie concernée, données pour tout le champ (les autres cépages gardés), car choisir une
- * proposition remplace tout le champ.
+ * proposition remplace tout le champ. En `doute`, les parties sûres sont déjà corrigées dans `valeur`
+ * (« Merlo, Malbeck » → `valeur` « Merlot, Malbeck ») : `entendu` reste le moyen de revenir en arrière.
  * @param {string} field nom du champ de la fiche (`nom`, `appellation`, `region`, `cepage`…)
  * @param {string} heard
  * @param {{ memory?: Map<string, string>, cave?: object, dict?: object }} src

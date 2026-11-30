@@ -131,3 +131,23 @@ test('correctField : cépage douteux → propositions pour tout le champ', () =>
 test('correctField : autre champ → rapprochement simple', () => {
   assert.equal(correctField('nom', 'Château Talbo', { cave: cave(['Château Talbot']) }).valeur, 'Château Talbot');
 });
+
+// Revue, ronde 1 : noms courts, noms tronqués, cave et dictionnaire à égalité.
+test('matchValue : nom court de même son → jamais corrigé seul', () => {
+  const cas = [['Cot', 'Cos'], ['Château O', 'Château Haut'], ['Château Pé', 'Château Pez'], ['Château Gai', 'Château Gay'], ['Syra', 'Syrah']];
+  for (const [entendu, connu] of cas) assert.notEqual(matchValue(entendu, { dict: dict([connu]) }).etat, 'sure', entendu);
+  const m = matchValue('Syra', { dict: dict(['Syrah']) });
+  assert.deepEqual([m.etat, m.propositions], ['doute', ['Syrah']]);
+});
+test('matchValue : un nom tronqué n\'est pas imposé à son voisin', () => {
+  // « Lafite » peut être « Lafite Rothschild » (tronqué) aussi bien qu'une faute pour « Lafitte » : deux vins réels.
+  const m = matchValue('Château Lafite', { dict: dict(['Château Lafitte', 'Château Lafite Rothschild']) });
+  assert.equal(m.etat, 'doute');
+  assert.deepEqual(new Set(m.propositions), new Set(['Château Lafitte', 'Château Lafite Rothschild']));
+  assert.equal(matchValue('Talbot', { dict: dict(['Château Talbot']) }).etat, 'sure');
+});
+test('matchValue : cave et dictionnaire à égalité sur deux noms différents → doute, la cave d\'abord', () => {
+  const m = matchValue('Château Talbo', { cave: cave(['Château Talbot']), dict: dict(['Château Talbos']) });
+  assert.equal(m.etat, 'doute');
+  assert.deepEqual(m.propositions, ['Château Talbot', 'Château Talbos']);
+});
