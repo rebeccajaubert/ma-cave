@@ -14,6 +14,9 @@ test('soundKey : les fautes de la voix donnent la même clé', () => {
   assert.equal(soundKey('Château Tal Beau'), soundKey('Château Talbot'));
   assert.equal(soundKey('Sovignon'), soundKey('Sauvignon'));
   assert.equal(soundKey('Pouilly Fumé'), soundKey('Pouilli Fumer'));
+  assert.notEqual(soundKey('Chablis'), soundKey('Cablis'));
+  assert.notEqual(soundKey('Chambertin'), soundKey('Cambertin'));
+  assert.equal(soundKey('Chateau Talbot'), soundKey('Château Tal Beau'));
   assert.notEqual(soundKey('Château Margaux'), soundKey('Château Marquis'));
 });
 

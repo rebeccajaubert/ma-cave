@@ -776,10 +776,11 @@ export function soundKey(s) {
   k = k.replace(/eau|au/g, 'o')                     // « beau », « sauvignon » → o
     .replace(/ph/g, 'f')
     .replace(/qu|q/g, 'k')
+    .replace(/ch/g, 'S')                             // « ch » = [ʃ] : son à part, protégé des règles c→k et h muet
     .replace(/c(?=[aouàâ]|[^aeiouy]|$)/g, 'k')       // c dur : devant a o u, une consonne ou en fin
     .replace(/c/g, 's')                              // c doux restant (devant e i y)
     .replace(/y/g, 'i')
-    .replace(/(?<!c)h/g, '')                         // h muet, sauf dans « ch »
+    .replace(/h/g, '')                               // h muet (le « ch » est déjà devenu S)
     .replace(/(ez|er|et)$/, 'e')                     // « fumer », « fumet » → fume
     .replace(/(.)\1+/g, '$1')                        // lettres doublées
     .replace(/[tsxdp]+$/, '');                       // consonnes finales muettes
