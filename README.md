@@ -69,6 +69,24 @@ Il n'y a volontairement **pas de fichier `.env`** : l'app n'a pas de serveur, et
 - À la voix : l'iPhone demande l'accès au micro (souvent à chaque ouverture de l'app installée). Enregistrement d'une minute au plus. Ce que la voix remplit remplace la valeur d'un champ, sauf ce qui a été tapé à la main dans la fiche ; le prix est compris par bouteille. Le micro n'est permis que sur une page sûre (HTTPS, ou `localhost`) : pour l'essayer avant publication, utiliser le simulateur iOS sur `http://localhost:8765`.
 - Sans clé ou sans réseau, la saisie manuelle reste disponible. Le modèle utilisé est défini dans `js/scan.js` (`MODELS`) ; les modèles Gemini changent, voir la documentation Google si la lecture cesse de fonctionner.
 
+## Dictionnaire de départ
+
+`js/vocab.js` contient une liste de noms de vins, d'appellations, de régions et de cépages bien écrits. Il sert à corriger l'orthographe de ce que Gemini a lu (photo ou voix), même dans une cave encore vide. Il est **généré** : ne pas le modifier à la main.
+
+- **Appellations** : INAO, « Aires géographiques des AOC/AOP » recoupées avec le « Référentiel des produits SIQO » pour ne garder que les vins (data.gouv.fr, Licence Ouverte Etalab 2.0), plus une courte liste de grandes appellations étrangères relevée sur Wikipédia.
+- **Cépages** : variétés plantées en France (OpenWines, d'après FranceAgriMer, PDDL) et grands cépages étrangers de Wikidata (CC0).
+- **Régions** : courte liste écrite dans le script, relevée sur Wikipédia.
+- **Noms de domaines** : classements officiels (1855, Graves, Saint-Émilion ; orthographe de référence), Wikidata (CC0), et répertoire **SIRENE** de l'INSEE (Licence Ouverte Etalab 2.0) via `recherche-entreprises.api.gouv.fr` : sociétés de culture de la vigne et de vinification seulement, jamais d'entrepreneur individuel, forme juridique retirée, et seulement les noms qui commencent par Château, Domaine, Clos, Mas, Maison, Champagne, Vignobles, Cave, Cellier ou Cru.
+- Doublons fusionnés après normalisation (accents, majuscules, ponctuation) : la graphie des classements l'emporte, puis Wikidata, puis SIRENE. Dans l'app, les corrections de l'utilisateur et sa cave passent avant ce dictionnaire.
+
+Dernière génération : 2026-11-30 (la date est aussi en tête de `js/vocab.js`). Pour le refaire :
+
+```bash
+node scripts/build-vocab.mjs   # quelques minutes ; téléchargements gardés dans scripts/.cache/ (non versionné)
+```
+
+Le script affiche ce que chaque source apporte. Relire un échantillon des listes `scripts/.cache/relecture-*.json` avant de commiter le nouveau `js/vocab.js` : une entrée mal écrite serait imposée automatiquement. Supprimer `scripts/.cache/` pour tout retélécharger.
+
 ## Données et confidentialité
 
 - Les fiches sont dans **IndexedDB** (navigateur de l'appareil). Supprimer l'icône ou effacer les données du site les efface : faire une **sauvegarde** (menu → *Sauvegarder mes données*) de temps en temps ; l'app le rappelle si la dernière date de plus d'un mois (au plus une fois par semaine).
@@ -99,6 +117,8 @@ Ajouter `?debug` à l'adresse expose `window.__cave` pour les tests dans le navi
 | `js/` | Le code de l'application, en modules (carte complète en tête de `js/util.js`) : `app.js` (démarrage), `util.js` (outils, dialogues), `data.js` (réglage, fiches), `scene.js` (scène 3D), `touch.js` (gestes), `cases.js` (piles des cases), `sheet.js` (fiche du bas, formulaire), `autofill.js` (photo et voix), `search.js` (recherche), `menu.js` (menu, réglages, aides), `undo.js` (« Annuler »), `updates.js` (mises à jour), `backup.js` (sauvegardes), `demo.js` (exemples) |
 | `js/lib.js` | Fonctions pures (échappement HTML, identifiants, dimensions, quantités, suggestions ; pile des cases maçonnées, places en quinconce, séparations ; copies de sécurité et rappel de sauvegarde) |
 | `js/db.js` | Stockage local IndexedDB (fiches, et copies de sécurité dans une base à part) |
+| `js/vocab.js` | Dictionnaire de départ (généré par `scripts/build-vocab.mjs`, voir « Dictionnaire de départ ») |
+| `scripts/build-vocab.mjs` | Fabrique `js/vocab.js` à partir des sources publiques (lancé à la main) |
 | `js/scan.js` | Lecture automatique via Gemini : étiquette (photo) et description à la voix ou écrite (clé, requêtes, validation des réponses) |
 | `version.js` | Numéro de version, source unique |
 | `sw.js`, `manifest.webmanifest`, `icons/` | Mode hors-ligne et installation iPhone |
