@@ -1,14 +1,11 @@
 // Remplir une fiche automatiquement : lecture de l'étiquette (photo), saisie à la voix, réglages de la lecture automatique.
 import { getApiKey, scanLabel, scanErrorMessage, readVoice, testApiKey, clearApiKey } from './scan.js';
-import { esc, mergeVoice, pickSet } from './lib.js';
+import { esc, fillMessage, mergeVoice, pickSet } from './lib.js';
 import { bottleAt } from './data.js';
 import { draftPhoto, newScanToken, openSheet, prefillFromKnown, scanToken, setChip } from './sheet.js';
 import { $ } from './util.js';
 import { correctOut, preloadDict, showCorrections } from './corrections.js';
 
-// Messages quand des noms ont été corrigés (ou sont douteux) : l'utilisateur doit relire avant d'enregistrer
-const CORR_MSG_VOICE = 'Fiche remplie : des noms ont été corrigés d\'après votre cave. Vérifiez avant d\'enregistrer.';
-const CORR_MSG_SCAN = 'Étiquette lue : des noms ont été corrigés d\'après votre cave. Vérifiez avant d\'enregistrer.';
 const SCAN_FIELDS = ['nom', 'millesime', 'appellation', 'region', 'cepage'];
 
 // ---------- Lecture de l'étiquette par photo ----------
@@ -49,7 +46,7 @@ export async function runScan() {
       return read ? say('ok', 'Étiquette lue : vos saisies ont été conservées.') : say('err', 'Rien de lisible trouvé sur la photo : saisissez les informations à la main.');
     }
     prefillFromKnown(f);
-    say('ok', corrected ? CORR_MSG_SCAN : 'Étiquette lue : vérifiez les champs avant d\'enregistrer.');
+    say('ok', fillMessage('photo', corrected));
   } catch (e) {
     console.error(e);
     if (token === scanToken && $('form')) say('err', scanErrorMessage(e));
@@ -187,7 +184,7 @@ export async function runVoice({ audio, text }) {
     f.dataset.auto = auto.join(',');
     const corrected = showCorrections(f, pickSet(notes, set), Object.keys(set).filter((k) => set[k] === ''));
     prefillFromKnown(f);
-    say('ok', !auto.length ? 'Compris, mais rien de nouveau à mettre dans la fiche.' : corrected ? CORR_MSG_VOICE : 'Fiche remplie : vérifiez les champs avant d\'enregistrer.');
+    say('ok', !auto.length ? 'Compris, mais rien de nouveau à mettre dans la fiche.' : fillMessage('voix', corrected));
   } catch (e) {
     console.error(e);
     if (token === scanToken && $('form')) {

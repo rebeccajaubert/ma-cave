@@ -1,5 +1,6 @@
 // Correction des noms compris par Gemini (voix et photo) : sources (mémoire, cave, dictionnaire), zones sous les
 // champs de la fiche, mémoire des corrections. Les décisions sont dans lib.js (testées) ; ici, on branche.
+import { markHand } from './autofill.js';
 import { CORR_FIELDS, buildIndex, correctOutput, corrHtml, forget, memoryMap, normKey, readMemory, recordFill, saveLessons } from './lib.js';
 import { allBottles } from './data.js';
 import { $ } from './util.js';
@@ -108,17 +109,16 @@ const flash = (el) => { if (!el) return; el.classList.add('filled'); setTimeout(
  * @param {HTMLFormElement} form
  * @param {Record<string, object>} notes rapprochements des seuls champs écrits (`pickSet`)
  * @param {string[]} [cleared] champs vidés par la lecture
- * @returns {number} nombre de zones affichées (corrections ou doutes)
+ * @returns {Record<string, object>} zones affichées (corrections ou doutes), pour le message d'état (`fillMessage`)
  */
 export function showCorrections(form, notes, cleared = []) {
-  const s = recordFill(stateOf(form), notes, cleared);
+  const s = recordFill(stateOf(form), notes, cleared), shown = {};
   setState(form, s);
-  let n = 0;
   for (const f of [...cleared, ...Object.keys(notes || {})]) {
     drawZone(form, f, s.notes[f]);
-    if (s.notes[f]) { n++; if (s.notes[f].etat === 'sure') flash(form.elements[f]); }
+    if (s.notes[f]) { shown[f] = s.notes[f]; if (s.notes[f].etat === 'sure') flash(form.elements[f]); }
   }
-  return n;
+  return shown;
 }
 
 /**
@@ -190,6 +190,8 @@ $('sheetBody').addEventListener('click', (e) => {
     s.notes[champ] = { ...note, valeur: v, etat: 'choisi' };
     if (!s.chosen.includes(champ)) s.chosen.push(champ);
     setState(form, s); drawZone(form, champ, s.notes[champ]);
+    // Choix explicite de l'utilisateur : comme un champ tapé, « Reparler » ne le remplacera plus (`chosen` sert à apprendre)
+    markHand(form, champ);
     // Comme un nom choisi dans la liste : le reste de la fiche se pré-remplit si ce vin est connu (écouteur de sheet.js)
     el.dispatchEvent(new Event('change', { bubbles: true }));
   } else {

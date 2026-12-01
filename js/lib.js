@@ -957,19 +957,33 @@ export function matchValue(heard, src = {}) {
   const order = { cave: 0, dico: 1 };
   const ranked = [...found.values()].sort((a, b) => a.score - b.score || order[a.source] - order[b.source]);
   const shown = (c) => (c.source === 'dico' ? dictDisplay(c.e.value) : c.e.value);
-  const [best, next] = ranked;
-  // Sûr : le meilleur est assez proche, sans mot de tête contradictoire, le suivant nettement plus loin,
-  // et aucun nom plus long qui commence comme ce qui a été entendu.
+  // Gagnant d'une liste de candidats, ou null. Sûr : le meilleur est assez proche, sans mot de tête contradictoire,
+  // le suivant nettement plus loin, et aucun nom plus long qui commence comme ce qui a été entendu.
   // Le dictionnaire (des milliers de domaines) ne corrige seul qu'à 1 lettre près ou au même son (score 0) :
   // à 2 lettres, un vin absent du dictionnaire y a trop souvent un voisin réel (« Meursault » / « Boursault »).
   // Il est alors seulement proposé ; la cave et la mémoire, choisies par l'utilisateur, gardent l'écart normal.
-  const closeEnough = best.score <= max && (best.source !== 'dico' || best.score <= 1);
-  if (closeEnough && !best.mixed && !best.prefix && (!next || next.score >= best.score + 2)
-    && !ranked.some((c) => c !== best && c.prefix)) {
-    return { entendu, valeur: shown(best), etat: 'sure', propositions: ranked.slice(1, MATCH_MAX + 1).map(shown), source: best.source };
+  const winner = (list) => {
+    const [best, next] = list;
+    if (!best) return null;
+    const closeEnough = best.score <= max && (best.source !== 'dico' || best.score <= 1);
+    return closeEnough && !best.mixed && !best.prefix && (!next || next.score >= best.score + 2)
+      && !list.some((c) => c !== best && c.prefix) ? best : null;
+  };
+  // La cave d'abord (les noms que l'utilisateur a lui-même enregistrés) : un nom de la cave qui se détache parmi
+  // les noms de la cave l'emporte, même si le dictionnaire a d'autres voisins (« Domaine Calbo » pour
+  // « Château Talbo ») ; ils restent proposés. Un nom de la cave au mot de tête contradictoire n'y fait pas
+  // concurrence (il n'est jamais retenu seul). Sinon, tous les candidats ensemble, comme avant : ne pas compter
+  // les mots de tête contradictoires du dictionnaire comme concurrents y doublait presque les remplacements à tort
+  // (mesure « un nom retiré » sur le dictionnaire : 0,93 % → 1,77 %, « Château Gaillard » → « Château Maillard »).
+  const win = winner(ranked.filter((c) => c.source === 'cave' && !c.mixed)) || winner(ranked);
+  if (win) {
+    return { entendu, valeur: shown(win), etat: 'sure', propositions: ranked.filter((c) => c !== win).slice(0, MATCH_MAX).map(shown), source: win.source };
   }
-  return { entendu, valeur: entendu, etat: 'doute', propositions: ranked.slice(0, MATCH_MAX).map(shown), source: best.source };
+  return { entendu, valeur: entendu, etat: 'doute', propositions: ranked.slice(0, MATCH_MAX).map(shown), source: ranked[0].source };
 }
+
+/** Cépages d'un champ (« Merlot, Cabernet » ou « Merlot et Cabernet ») : même découpage pour corriger et pour apprendre. */
+const splitCepages = (s) => String(s ?? '').split(/\s*,\s*|\s+et\s+/i).map((p) => p.trim()).filter(Boolean);
 
 /** Prudence d'un état : un champ douteux l'emporte sur un champ corrigé, qui l'emporte sur rien. */
 const ETAT_RANK = { aucune: 0, sure: 1, doute: 2 };
@@ -987,7 +1001,7 @@ const ETAT_RANK = { aucune: 0, sure: 1, doute: 2 };
  */
 export function correctField(field, heard, src = {}) {
   const entendu = String(heard ?? '');
-  const parts = field === 'cepage' ? entendu.split(/\s*,\s*|\s+et\s+/i).map((p) => p.trim()).filter(Boolean) : [];
+  const parts = field === 'cepage' ? splitCepages(entendu) : [];
   if (parts.length < 2) return matchValue(entendu, src);
   const ms = parts.map((p) => matchValue(p, src));
   const etat = ms.reduce((acc, m) => (ETAT_RANK[m.etat] > ETAT_RANK[acc] ? m.etat : acc), 'aucune');
@@ -1186,11 +1200,35 @@ export function saveLessons(mem, { heard = {}, chosen = [] } = {}, rec = {}, inD
   let next = readMemory(mem);
   for (const f of CORR_FIELDS) {
     const saved = String(rec?.[f] ?? '').trim();
-    if (typeof heard[f] === 'string' && heard[f]) {
-      next = learn(next, { champ: f, entendu: heard[f], enregistre: saved, choisi: chosen.includes(f), dansDico: !!inDict(f, heard[f]) }, now);
-    } else if (saved) next = forget(next, f, saved);
+    const said = typeof heard[f] === 'string' ? heard[f] : '';
+    // Le cépage est corrigé cépage par cépage (`correctField`) : on apprend donc aussi cépage par cépage, en les
+    // appariant par rang ; si le nombre diffère, on ne sait pas qui correspond à qui et on n'apprend rien.
+    const pairs = f !== 'cepage' ? [[said, saved]] : (() => {
+      const h = splitCepages(said), r = splitCepages(saved);
+      return h.length && h.length === r.length ? h.map((p, i) => [p, r[i]]) : r.map((p) => ['', p]);
+    })();
+    for (const [e, r] of pairs) {
+      if (e) next = learn(next, { champ: f, entendu: e, enregistre: r, choisi: chosen.includes(f), dansDico: !!inDict(f, e) }, now);
+      else if (r) next = forget(next, f, r);   // enregistrer X dit que X est juste
+    }
+    if (f === 'cepage' && saved) next = forget(next, f, saved);   // une ancienne entrée « champ entier » éventuelle
   }
   return next;
+}
+
+/**
+ * Message d'état après un remplissage : « corrigés » seulement si au moins un nom a vraiment été corrigé ; s'il n'y a
+ * que des doutes, rien n'a changé et on invite à regarder les propositions.
+ * @param {'voix'|'photo'} kind
+ * @param {Record<string, { etat: string }>} notes rapprochements des champs écrits
+ * @returns {string}
+ */
+export function fillMessage(kind, notes) {
+  const head = kind === 'photo' ? 'Étiquette lue' : 'Fiche remplie';
+  const etats = Object.values(notes || {}).map((m) => m?.etat);
+  if (etats.includes('sure')) return `${head} : des noms ont été corrigés d'après votre cave. Vérifiez avant d'enregistrer.`;
+  if (etats.includes('doute')) return `${head} : certains noms sont à vérifier (propositions sous le champ). Vérifiez avant d'enregistrer.`;
+  return `${head} : vérifiez les champs avant d'enregistrer.`;
 }
 
 /**

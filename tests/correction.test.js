@@ -112,10 +112,16 @@ test('matchValue : rien d\'approchant → valeur entendue telle quelle', () => {
   assert.deepEqual([m.etat, m.valeur, m.propositions, m.source], ['aucune', 'Pétrus', [], null]);
 });
 test('matchValue : au plus MATCH_MAX propositions, sans doublon', () => {
+  // Sans la cave : cinq candidats à égalité dans le dictionnaire → doute, trois gardés
+  const d = matchValue('Malbeck', { dict: dict(['Malbek', 'Malbecq', 'Malbecc', 'Malbecque', 'Malbecs']) });
+  assert.equal(d.etat, 'doute');
+  assert.equal(d.propositions.length, MATCH_MAX);
+  // Avec la cave (règle R13 : la cave d'abord) : « Malbec » retenu, les voisins du dictionnaire proposés,
+  // la variante « MALBEC » du dictionnaire écartée (même nom que la cave)
   const m = matchValue('Malbeck', { cave: cave(['Malbec']), dict: dict(['MALBEC', 'Malbek', 'Malbecq', 'Malbecc', 'Malbecque']) });
-  assert.equal(m.etat, 'doute');
-  assert.equal(m.propositions.length, MATCH_MAX);              // quatre candidats à égalité : trois gardés
-  assert.equal(m.propositions[0], 'Malbec');                   // la cave d'abord, la variante du dictionnaire écartée
+  assert.deepEqual([m.etat, m.valeur], ['sure', 'Malbec']);
+  assert.equal(m.propositions.length, MATCH_MAX);
+  assert.ok(!m.propositions.map(normKey).includes('malbec'));
   assert.equal(new Set(m.propositions.map(normKey)).size, m.propositions.length);
 });
 test('correctField : cépages sans correction → texte entendu gardé tel quel', () => {
@@ -146,10 +152,28 @@ test('matchValue : un nom tronqué n\'est pas imposé à son voisin', () => {
   assert.deepEqual(new Set(m.propositions), new Set(['Château Lafitte', 'Château Lafite Rothschild']));
   assert.equal(matchValue('Talbot', { dict: dict(['Château Talbot']) }).etat, 'sure');
 });
-test('matchValue : cave et dictionnaire à égalité sur deux noms différents → doute, la cave d\'abord', () => {
+// Règle R13 (revue de la tâche 5) : « utiliser d'abord les noms déjà dans la cave ». À égalité avec un voisin du
+// dictionnaire, le nom de la cave l'emporte ; le voisin reste proposé.
+test('matchValue : cave et dictionnaire à égalité sur deux noms différents → la cave l\'emporte', () => {
   const m = matchValue('Château Talbo', { cave: cave(['Château Talbot']), dict: dict(['Château Talbos']) });
-  assert.equal(m.etat, 'doute');
-  assert.deepEqual(m.propositions, ['Château Talbot', 'Château Talbos']);
+  assert.deepEqual([m.etat, m.valeur, m.propositions], ['sure', 'Château Talbot', ['Château Talbos']]);
+});
+test('matchValue : la cave d\'abord, même avec un voisin du dictionnaire au mot de tête différent', () => {
+  const m = matchValue('Château Talbo', { cave: cave(['Château Talbot']), dict: dict(['Château Talbot', 'Domaine Calbo', 'Château Arbo']) });
+  assert.deepEqual([m.etat, m.valeur], ['sure', 'Château Talbot']);
+  assert.ok(m.propositions.includes('Domaine Calbo'));
+  assert.ok(!m.propositions.includes('Château Talbot'));
+});
+test('matchValue : deux noms de la cave proches → toujours un doute ; un « Domaine » n\'est jamais imposé à un « Château »', () => {
+  assert.equal(matchValue('Château Lafont', { cave: cave(['Château Lafon', 'Château Lafond']) }).etat, 'doute');
+  assert.equal(matchValue('Château Lafont', { dict: dict(['Château Lafon', 'Château Lafond']) }).etat, 'doute');
+  assert.notEqual(matchValue('Château Calbo', { cave: cave(['Domaine Calbo']) }).etat, 'sure');
+  assert.notEqual(matchValue('Château de Meursault', { cave: cave([]), dict: dict(['Château de Boursault']) }).etat, 'sure');
+});
+// Mesuré et écarté (R13 b) : sans la cave, un voisin du dictionnaire au mot de tête différent reste un concurrent.
+// L'ignorer faisait passer les remplacements à tort de 0,93 % à 1,77 % (« Château Gaillard » → « Château Maillard »).
+test('matchValue : dictionnaire seul, un voisin au mot de tête différent empêche encore la correction seule', () => {
+  assert.equal(matchValue('Château Talbo', { dict: dict(['Château Talbot', 'Domaine Calbo']) }).etat, 'doute');
 });
 
 // Revue de la tâche 4 : avec le vrai dictionnaire (9 000 domaines), un vin absent était remplacé par un voisin
@@ -228,7 +252,7 @@ test('mergeMemory : borné, et other l\'emporte même plus ancien', () => {
 });
 
 // ---------- Correction dans la fiche (voix et photo) ----------
-import { CORR_FIELDS, correctOutput, pickSet, recordFill, saveLessons, corrHtml } from '../js/lib.js';
+import { CORR_FIELDS, correctOutput, pickSet, recordFill, saveLessons, corrHtml, fillMessage } from '../js/lib.js';
 
 const srcCave = (vals) => (f) => ({ cave: buildIndex(vals[f] || []) });
 
@@ -320,4 +344,29 @@ test('corrHtml : textes exacts, tout passe par esc, boutons type=button', () => 
   assert.ok(!choisi.includes('corr-pick'));
   assert.equal(corrHtml('nom', { entendu: 'x', etat: 'aucune', propositions: [] }), '');
   assert.ok(CORR_FIELDS.includes('cepage'));
+});
+
+test('saveLessons : cépages appris un par un, puis corrigés un par un', () => {
+  const mem = saveLessons(readMemory(null), { heard: { cepage: 'Merlo, Malbeck' }, chosen: [] }, { cepage: 'Merlot, Malbec' }, () => false, 1);
+  assert.equal(memoryMap(mem, 'cepage').get('merlo'), 'Merlot');
+  assert.equal(memoryMap(mem, 'cepage').get('malbeck'), 'Malbec');
+  const m = correctField('cepage', 'Merlo, Malbeck', { memory: memoryMap(mem, 'cepage') });
+  assert.deepEqual([m.etat, m.valeur], ['sure', 'Merlot, Malbec']);
+});
+test('saveLessons : cépages en nombre différent → rien appris ; cépages tapés → leurs entrées oubliées', () => {
+  let mem = saveLessons(readMemory(null), { heard: { cepage: 'Merlo, Malbeck' }, chosen: [] }, { cepage: 'Merlot' }, () => false, 1);
+  assert.equal(memoryMap(mem, 'cepage').size, 0);
+  mem = learn(readMemory(null), { champ: 'cepage', entendu: 'Merlo', enregistre: 'Merlot' }, 1);
+  mem = learn(mem, { champ: 'cepage', entendu: 'Syrah', enregistre: 'Syrha' }, 1);
+  mem = saveLessons(mem, { heard: {}, chosen: [] }, { cepage: 'Merlo et Syrah' }, () => false, 2);
+  assert.equal(memoryMap(mem, 'cepage').size, 0);
+});
+
+test('fillMessage : « corrigés » seulement s\'il y a une correction sûre ; sinon doutes ; sinon message ordinaire', () => {
+  assert.equal(fillMessage('voix', { nom: { etat: 'doute' }, region: { etat: 'sure' } }), 'Fiche remplie : des noms ont été corrigés d\'après votre cave. Vérifiez avant d\'enregistrer.');
+  assert.equal(fillMessage('photo', { nom: { etat: 'sure' } }), 'Étiquette lue : des noms ont été corrigés d\'après votre cave. Vérifiez avant d\'enregistrer.');
+  assert.equal(fillMessage('voix', { nom: { etat: 'doute' } }), 'Fiche remplie : certains noms sont à vérifier (propositions sous le champ). Vérifiez avant d\'enregistrer.');
+  assert.equal(fillMessage('photo', { nom: { etat: 'doute' } }), 'Étiquette lue : certains noms sont à vérifier (propositions sous le champ). Vérifiez avant d\'enregistrer.');
+  assert.equal(fillMessage('voix', {}), 'Fiche remplie : vérifiez les champs avant d\'enregistrer.');
+  assert.equal(fillMessage('photo', {}), 'Étiquette lue : vérifiez les champs avant d\'enregistrer.');
 });
