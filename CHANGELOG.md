@@ -6,6 +6,17 @@ Format inspiré de [Keep a Changelog](https://keepachangelog.com/fr/1.1.0/), ver
 ## [Non publié]
 
 ### Ajouté
+- **La cave sur mesure** (menu → *Rangement de la cave* → **Changer la disposition** → **Les dimensions**) : largeur, longueur et hauteur sous le haut de la voûte, avec − / + par 10 cm ou en tapant la valeur (« 5,3 »). Les casiers contre un mur le suivent ; quand la longueur change, seul le mur du fond bouge. La voûte reste une voûte : en demi-cercle quand la hauteur le permet, plus plate pour une cave basse. Par défaut, les dimensions d'aujourd'hui (5,20 × 6,60 m, 3,34 m sous la voûte) : la maquette ne change pas après la mise à jour.
+- **Ajouter ou retirer des casiers**, de tout type (cases maçonnées, casiers métalliques, alvéoles, caisses), 12 au plus : **+ Ajouter un casier** le pose à la première place libre, puis la maquette s'ouvre pour le placer. **Retirer ce casier** est refusé tant qu'il contient une bouteille (« Voir ces bouteilles », « Vider le casier ») ; un casier vide se retire avec « Annuler » juste après.
+- **Chaque casier a un nom** (« Sous l'escalier »), visible sur la maquette, dans la barre du bas, les fiches et les listes. Les quatre casiers d'origine gardent leurs noms tant qu'on ne les change pas.
+- **Les casiers** (dans *Changer la disposition*) : toucher un casier (ou le choisir dans une liste), le déplacer ▲ ▼ ◀ ▶ et le **tourner** d'un quart de tour, le long de la cave ou en travers (contre le mur du fond, par exemple). Deux casiers dos à dos (l'îlot) se déplacent ensemble avec « Avec celui de derrière ».
+- **Limites claires** : un casier reste dans la cave, ne chevauche pas un autre, garde 60 cm de passage devant lui (deux casiers peuvent se rejoindre dans un coin), ne bouche pas l'entrée et ne touche pas la voûte. Le message nomme le casier (« Le casier « Mur droit » sortirait de la cave »). C'est vrai aussi pour un casier agrandi dans *Rangement de la cave*.
+- Barre du bas : jusqu'à 4 casiers, un bouton chacun ; au-delà, **« Casiers ▴ »** ouvre la liste des casiers.
+
+### Modifié
+- *Changer la disposition* propose maintenant **L'entrée**, **Les dimensions** et **Les casiers** (au lieu de *Les murs* et *L'îlot*, que *Les casiers* remplace). La cave ne s'allonge plus d'elle-même : on choisit sa taille.
+- Un casier en travers compte ses colonnes depuis la gauche (pour qui le regarde) ; en long, toujours depuis l'entrée.
+
 - **Disposition de la cave, en direct sur la maquette** (menu → *Rangement de la cave* → **Changer la disposition**) : un petit menu propose **L'entrée**, **Les murs** ou **L'îlot** ; la maquette s'affiche alors avec seulement les boutons utiles.
   - **L'entrée** : devant ou au fond ; on voit le texte au sol et « Entrée » passer à l'autre bout, et les noms gauche / droite s'échanger.
   - **Les murs** : choisir le mur gauche ou droit (bouton, ou toucher le mur), puis **▲ Loin de l'entrée / ▼ Vers l'entrée** et **◀ / ▶** vers le centre (un mur ne recule pas dans la voûte).
@@ -18,6 +29,9 @@ Format inspiré de [Keep a Changelog](https://keepachangelog.com/fr/1.1.0/), ver
 - Toucher deux fois de suite un bouton (▲ ▼ ◀ ▶ du rangement, − / + du nombre de bouteilles) ne fait plus zoomer la page dans Safari.
 
 ### Technique
+- **Éditeur de cave** : réglage enregistré sous une nouvelle clé (`cave-config-v5`, révision 4 : dimensions de la cave, et pour chaque casier la position de sa face, son orientation, le bout de sa colonne 1, son nom). L'ancienne clé `cave-config-v4` est relue et convertie, jamais réécrite : une version précédente remise en ligne retrouve son réglage. **Aucune fiche n'est réécrite** : les quatre casiers d'origine gardent leurs clés (`G`, `IG`, `ID`, `D`), un nouveau casier reçoit `C5`, `C6`… (jamais réutilisée).
+- Géométrie et limites (emprises, voûte, passages, coins, entrée, place libre, déplacer / tourner, dimensions) dans `js/lib.js`, testées ; l'éditeur sur la maquette dans un nouveau module, `js/layout.js`.
+- Relecture : l'agent `code-reviewer` applique cinq principes (santé globale du code d'abord, vrais problèmes séparés du style, conception avant détails, test manquant = bloquant, « mieux » plutôt que « parfait »).
 - **Code réorganisé**, sans changement visible : le code est rangé dans `js/` (l'ancien `app.js` de 2 100 lignes est découpé en modules : scène 3D, gestes, fiche, photo et voix, recherche, menu, sauvegardes…) et la feuille de style dans `css/`. Carte des modules en tête de `js/util.js`.
 - De petits fichiers relais restent aux anciennes adresses pour qu'un téléphone encore en 1.0.0 puisse se mettre à jour (y compris avec « Mettre à jour l'application »).
 - Le test des identifiants non déclarés vérifie aussi qu'aucun module ne réassigne une variable d'un autre.
