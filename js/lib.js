@@ -967,3 +967,102 @@ export function problemText(p, config) {
   return { dehors: `Le casier ${a} sortirait de la cave`, chevauchement: `${a} et ${b} se chevaucheraient`,
     passage: `Il faut garder 60 cm de passage devant ${a}`, porte: `${a} boucherait l'entrée`, voute: `${a} toucherait la voûte` }[p.kind] || 'C\'est la limite';
 }
+
+// ---------- Opérations de l'éditeur (chacune renvoie une copie du réglage, jamais modifié sur place) ----------
+const copyConfig = (c) => JSON.parse(JSON.stringify(c));
+const STEP = 0.1;   // pas de l'éditeur (m)
+
+/**
+ * Déplace des casiers d'un pas de 10 cm, dit depuis l'entrée : `z` +1 = vers l'entrée, −1 = vers le fond ; `x` +1 = vers
+ * la droite de qui entre, −1 = vers sa gauche. Entrée au fond, les deux sens s'inversent dans le repère de la cave.
+ * @param {object} config @param {string[]} keys @param {'x'|'z'} axis @param {1|-1} dir
+ */
+export function moveRacks(config, keys, axis, dir) {
+  const out = copyConfig(config), step = dir * (config.entree === 'fond' ? -1 : 1) * STEP;
+  for (const k of keys) { const r = out.racks[k]; if (!r) continue; if (axis === 'z') r.pz = cm(r.pz + step); else r.px = cm(r.px + step); }
+  return out;
+}
+
+const TURN = { '+x': '+z', '+z': '-x', '-x': '-z', '-z': '+x' };   // quart de tour (sens des aiguilles d'une montre vu d'en haut)
+/**
+ * Tourne des casiers d'un quart de tour autour du centre de leurs emprises réunies (deux casiers dos à dos restent dos à
+ * dos). `flip` ne change pas : la colonne 0 reste au même bout du meuble, les bouteilles tournent avec lui.
+ */
+export function rotateRacks(config, keys) {
+  const out = copyConfig(config), ks = keys.filter((k) => out.racks[k]); if (!ks.length) return out;
+  const fps = ks.map((k) => footprint(out.racks[k]));
+  const px0 = (Math.min(...fps.map((f) => f.x0)) + Math.max(...fps.map((f) => f.x1))) / 2;
+  const pz0 = (Math.min(...fps.map((f) => f.z0)) + Math.max(...fps.map((f) => f.z1))) / 2;
+  for (const k of ks) {
+    const r = out.racks[k], c = rackCenter(r), dir = TURN[r.dir] || '+z', n = normalOf(dir);
+    const cx = px0 - (c.z - pz0), cz = pz0 + (c.x - px0);   // (x, z) → (−z, x) autour du centre
+    Object.assign(r, { dir, px: cm(cx + n.x * RACK_DEPTH / 2), pz: cm(cz + n.z * RACK_DEPTH / 2) });
+  }
+  return out;
+}
+
+/**
+ * Change une dimension de la cave (bornes `CAVE_LIMITS`). Un casier qui touche un mur (à 1 cm près) suit ce mur.
+ * Largeur : chaque mur latéral bouge de la moitié du pas. Longueur : seul le mur du fond bouge, l'entrée reste où elle
+ * est (le centre de la cave se déplace d'un demi-pas : les autres casiers gardent leur distance à l'entrée).
+ * Hauteur : seule la voûte change.
+ * @param {object} config @param {'largeur'|'longueur'|'hauteur'} dim @param {number} delta mètres
+ */
+export function resizeCave(config, dim, delta) {
+  const out = copyConfig(config), [lo, hi] = CAVE_LIMITS[dim], old = config.cave[dim], v = cm(clamp(old + delta, lo, hi)), d = v - old;
+  if (!d) return out;
+  out.cave[dim] = v;
+  const h = old / 2, e = config.entree === 'fond' ? -1 : 1;
+  for (const r of Object.values(out.racks)) {
+    const f = footprint(r);
+    if (dim === 'largeur') {
+      if (f.x0 <= -h + WALL_TOUCH) r.px = cm(r.px - d / 2); else if (f.x1 >= h - WALL_TOUCH) r.px = cm(r.px + d / 2);
+    } else if (dim === 'longueur') {
+      const onFar = e > 0 ? f.z0 <= -h + WALL_TOUCH : f.z1 >= h - WALL_TOUCH;
+      r.pz = cm(r.pz + (onFar ? -e : e) * d / 2);
+    }
+  }
+  return out;
+}
+
+/** Casier dos à dos avec `k` (faces opposées, dos à 30 cm au plus, côte à côte sur leur longueur), ou null. */
+export function backPartner(config, k) {
+  const r = config.racks[k]; if (!r) return null;
+  const n = normalOf(r.dir), f = footprint(r), back = (x) => (n.x ? x.px - normalOf(x.dir).x * RACK_DEPTH : x.pz - normalOf(x.dir).z * RACK_DEPTH);
+  for (const [j, o] of Object.entries(config.racks)) {
+    const m = normalOf(o.dir); if (j === k || m.x !== -n.x || m.z !== -n.z) continue;
+    const g = footprint(o), side = n.x ? Math.min(f.z1, g.z1) - Math.max(f.z0, g.z0) : Math.min(f.x1, g.x1) - Math.max(f.x0, g.x0);
+    if (side > EPSG && Math.abs(back(r) - back(o)) <= 0.3 + EPSG) return j;
+  }
+  return null;
+}
+
+/**
+ * Première place libre pour un nouveau casier : contre le mur gauche (pour qui entre, face vers le centre), puis le mur
+ * droit, puis le mur du fond (face vers l'entrée), le long de chaque mur depuis le côté de l'entrée ; enfin n'importe où.
+ * Pas de 10 cm. Une place est bonne si le casier n'y crée ni n'aggrave aucun problème.
+ * @param {object} config @param {object} rack type, colonnes, rangées, flip @param {string} key sa clé
+ * @returns {{px: number, pz: number, dir: string}|null}
+ */
+export function findFreeSpot(config, rack, key) {
+  const W = rackGrid(rack).W, hx = config.cave.largeur / 2, hz = config.cave.longueur / 2, e = config.entree === 'fond' ? -1 : 1;
+  const ok = (px, pz, dir) => !stepProblem(config, { ...config, racks: { ...config.racks, [key]: { ...rack, px: cm(px), pz: cm(pz), dir } } });
+  const range = (half, len) => { const out = []; for (let v = half - len / 2; v >= -half + len / 2 - EPSG; v -= STEP) out.push(v); return out; };
+  // Le long des murs latéraux : de l'entrée vers le fond
+  for (const side of [-1, 1]) {
+    const x = side * e * (hx - RACK_DEPTH), dir = side * e < 0 ? '+x' : '-x';
+    for (const t of range(hz, W)) if (ok(x, e * t, dir)) return { px: cm(x), pz: cm(e * t), dir };
+  }
+  // Contre le mur du fond, face vers l'entrée, de gauche à droite pour qui entre
+  const zf = -e * (hz - RACK_DEPTH), df = e > 0 ? '+z' : '-z';
+  for (const t of range(hx, W)) if (ok(-e * t, zf, df)) return { px: cm(-e * t), pz: cm(zf), dir: df };
+  // N'importe où
+  for (const dir of DIRS) {
+    const n = normalOf(dir), lx = n.x ? RACK_DEPTH : W, lz = n.x ? W : RACK_DEPTH;
+    for (const cz of range(hz, lz)) for (const cx of range(hx, lx)) {
+      const px = cx + n.x * RACK_DEPTH / 2, pz = e * cz + n.z * RACK_DEPTH / 2;
+      if (ok(px, pz, dir)) return { px: cm(px), pz: cm(pz), dir };
+    }
+  }
+  return null;
+}
