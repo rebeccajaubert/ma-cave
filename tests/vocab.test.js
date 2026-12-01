@@ -24,3 +24,18 @@ test('vocab : repères connus présents, orthographe de référence', () => {
   assert.ok(!VOCAB.appellation.some((a) => /beurre|fromage|crème/i.test(a)), 'produits non viticoles');
   for (const c of ['Merlot', 'Cabernet Sauvignon', 'Chardonnay']) assert.ok(VOCAB.cepage.includes(c), c);
 });
+
+// Revue de la tâche 4 : entrées qui ne sont pas des vins, relevées dans une première génération.
+test('vocab : ni lieu, ni spiritueux, ni bâtiment ancien parmi les noms', () => {
+  for (const n of ['Cilla del Cabildo', 'Casa de los Diezmos', 'Conjunto de quatro lagares cavados na rocha', 'Pennsylvania Renaissance Faire',
+    'Ardèche', 'Domaine Prive Cognac', 'Domaine et Distillerie Brillouet', 'Mas et Fils']) assert.ok(!VOCAB.nom.includes(n), n);
+  assert.ok(!VOCAB.nom.some((n) => /\b(cognac|distillerie|armagnac|calvados|brasserie|cidre)\b/i.test(n)), 'spiritueux');
+});
+test('vocab : ni raisin de table ni intrus parmi les cépages', () => {
+  for (const c of ['Giulio Questi', 'Cépage de Table', 'Nuragus Di Cagliari Doc', 'Cécube', 'Flame Seedless', 'Ruby Roman', 'Red Globe',
+    'Sultanine', 'Dattier de Beyrouth']) assert.ok(!VOCAB.cepage.includes(c), c);
+});
+test('vocab : ni forme juridique ni initiales au milieu ou à la fin d\'un nom', () => {
+  for (const n of VOCAB.nom) assert.ok(!/\b(Scev|Scea|Earl|Gaec|Soc|Coop|Llc|Srl|Ltd|Limited|Jp|Jm|Mp)\b/.test(n), n);
+  for (const n of ['Domaine Bh', 'Vignobles Jfb', 'Château Coutet Soc Civile']) assert.ok(!VOCAB.nom.includes(n), n);
+});

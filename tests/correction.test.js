@@ -152,6 +152,24 @@ test('matchValue : cave et dictionnaire à égalité sur deux noms différents �
   assert.deepEqual(m.propositions, ['Château Talbot', 'Château Talbos']);
 });
 
+// Revue de la tâche 4 : avec le vrai dictionnaire (9 000 domaines), un vin absent était remplacé par un voisin
+// à 2 lettres (« Meursault » → « Boursault »). Le dictionnaire ne corrige donc seul qu'à 1 lettre près ou au même son.
+test('matchValue : dictionnaire à 2 lettres → seulement proposé', () => {
+  const m = matchValue('Château de Meursault', { dict: dict(['Château de Boursault']) });
+  assert.deepEqual([m.etat, m.valeur, m.propositions], ['doute', 'Château de Meursault', ['Château de Boursault']]);
+  assert.equal(matchValue('Château Beychavele', { dict: dict(['Château Beychevelle']) }).etat, 'doute');
+});
+test('matchValue : dictionnaire à 1 lettre ou au même son → toujours corrigé seul', () => {
+  const a = matchValue('Château Margeaux', { dict: dict(['Château Margaux']) });
+  assert.deepEqual([a.etat, a.valeur], ['sure', 'Château Margaux']);
+  const b = matchValue('Sancère', { dict: dict(['Sancerre']) });
+  assert.deepEqual([b.etat, b.valeur], ['sure', 'Sancerre']);
+});
+test('matchValue : la cave corrige toujours seule à 2 lettres', () => {
+  const m = matchValue('Château Beychavele', { cave: cave(['Château Beychevelle']) });
+  assert.deepEqual([m.etat, m.valeur, m.source], ['sure', 'Château Beychevelle', 'cave']);
+});
+
 test('learn : retient une faute corrigée à la main', () => {
   const m = learn(readMemory(null), { champ: 'nom', entendu: 'Château Talbo', enregistre: 'Château Talbot' }, 1);
   assert.equal(memoryMap(m, 'nom').get('chateau talbo'), 'Château Talbot');

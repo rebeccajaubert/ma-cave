@@ -160,6 +160,8 @@ function alternatives(name, climat = false) {
   });
 }
 
+let igpNames = [];
+
 async function appellations() {
   console.log('Appellations');
   const siqo = parseCsv(await cached('inao-siqo.csv', () => get(URLS.inaoSiqo)), ',');
@@ -180,6 +182,9 @@ async function appellations() {
   const airesWine = airesNames.filter((n) => !/ ou |suivi d|complété/i.test(n) && wineKeys.has(normKey(n)));
   console.log(`  aires INAO : ${airesNames.length} noms distincts, ${airesWine.length} viticoles`);
 
+  // Noms d'IGP viticoles (« Ardèche », « Pays d'Oc ») : pas ajoutés aux appellations (la spec s'en tient aux AOC),
+  // mais servent à écarter les « domaines » de Wikidata qui ne sont qu'un nom de lieu.
+  igpNames = [...new Set(siqo.filter((r) => r.secteur === 'VITICOLE' && r.signe_ue === 'IGP').map((r) => r.appellation))].flatMap((n) => alternatives(n));
   return merge('appellation', [
     ['INAO aires géographiques (recoupées avec le référentiel SIQO)', airesWine],
     ['INAO référentiel SIQO (vins AOC)', wineNames],
@@ -217,6 +222,12 @@ const OW_ABBR = [[/^CABER\./, 'CABERNET '], [/^GR\./, 'GROS '], [/^PT\./, 'PETIT
 const OW_SKIP = /^(AUTRES|INCONNU|HYBRID|VINIFS)/i;          // lignes de regroupement, pas des cépages
 const COLOUR = { N: 'noir', B: 'blanc', G: 'gris', RS: 'rose', RG: 'rouge' };
 
+// Ni cépages de cuve ni cépages tout court, pourtant classés « cépage » par Wikidata : raisins de table, une personne
+// (« Giulio Questi »), un vin antique (« Cécube »). Pas de filtre par classe possible : vérifié le 2026-11-30, Wikidata
+// marque aussi « Flame Seedless » ou « Ruby Roman » comme « cépage vinifère » (P366 = Q139941266). Liste explicite donc.
+const NOT_WINE_GRAPE = new Set(['Giulio Questi', 'Cécube', 'Flame Seedless', 'Ruby Roman', 'Red Globe', 'Shine Muscat', 'Sultanine',
+  'Italia', 'Cardinal', 'Dattier de Beyrouth', 'Black Corinth', 'Perle', 'Perle de Czabah'].map(normKey));
+
 /** Libellé Wikidata d'un cépage : sans précision entre parenthèses, avec majuscules (« cabernet sauvignon » → « Cabernet Sauvignon »). */
 const grapeLabel = (s) => caseName(tidy(String(s ?? '').replace(/\(.*?\)/g, ' ').replace(/\s(N|B|G|Rs|Rg)$/, '')));   // « Carignan N »
 
@@ -253,7 +264,8 @@ async function cepages() {
   }
   console.log(`  OpenWines : ${planted.length} cépages plantés ; sans équivalent Wikidata : ${unmatched.join(', ') || 'aucun'}`);
   // Grands cépages étrangers : au moins 5 articles Wikipédia (les cépages obscurs feraient des voisins trompeurs).
-  const famous = grapes.filter((g) => g.links >= 5).map((g) => grapeLabel(g.fr || g.en));
+  const famous = grapes.filter((g) => g.links >= 5).map((g) => grapeLabel(g.fr || g.en))
+    .filter((n) => !NOT_WINE_GRAPE.has(normKey(n)) && !/\b(doc|docg|aoc|dop)$|de table\b/i.test(n));
   return merge('cepage', [['OpenWines / FranceAgriMer (plantés en France)', french], ['Wikidata (≥ 5 articles Wikipédia)', famous]]);
 }
 
@@ -312,12 +324,16 @@ const CLASSEMENTS = [
 
 /** Libellé Wikidata d'un domaine : sans précision entre parenthèses (« Château Saint-Pierre (domaine viticole) »). */
 // Le classement de Wikidata est imparfait : distilleries, bâtiments du patrimoine liés au vin, termes génériques.
-const WD_NOT_DOMAIN = /distill|destil|brewer|brasserie|cidrer|whisk|^category:|former|interpretation|calvary|palace|mansion|farm building|street|dépendances|ancienne |chartreuse|\d/i;
+// Granges dîmières andalouses (« Cilla del Cabildo », « Casa de los Diezmos »), pressoirs taillés dans la roche,
+// foires : Wikidata les range parmi les domaines viticoles, ce ne sont pas des vins.
+const WD_NOT_DOMAIN = /distill|destil|brewer|brasserie|cidrer|whisk|^category:|former|interpretation|calvary|palace|mansion|farm building|street|dépendances|ancienne |chartreuse|\bcilla\b|\bdiezmos\b|\blagares\b|renaissance faire|\d/i;
 const WD_GENERIC = new Set(['weingut', 'winery', 'appellation regionale', 'appellation communale', 'negociant manipulant', 'winecellar cooperative']);
 
 function wikidataName(s) {
   let n = tidy(String(s ?? '').replace(/\(.*?\)/g, ' '));
   if (!n || /^Q\d+$/.test(n) || n.length < 3) return null;
+  // Forme juridique en fin de libellé (« Marchesi Antinori Srl », « … & Co Ltd ») : pas une partie du nom du vin.
+  n = tidy(n.replace(/,?\s+(?:&\s*Co\.?\s+)?(?:S\.?r\.?l\.?|Ltd\.?|Limited|LLC|Inc\.?|GmbH|S\.?p\.?A\.?)$/i, ''));
   if (n === n.toUpperCase()) n = displayCase(n);
   return n[0].toUpperCase() + n.slice(1);                    // « château X » → « Château X »
 }
@@ -372,11 +388,23 @@ async function sireneDep(dep, codes = NAF) {
   }));
 }
 
-const LEGAL = '(?:SCEA|SCEV|SCAV|EARL|GAEC|SARL|SAS|SASU|SA|SC|SCI|SCV|SCA|GFA|GFV|GFR|EURL|SNC|STE|SOCIETE|SOC\\.?\\s?CIV\\.?\\s?AGRIC\\.?)';
+// « SOC CIVILE AGRICOLE », « SOCIETE COOPERATIVE VINICOLE », « SOC CIV EXPLOIT VITICOLE » : toutes les variantes, mot à mot.
+const SOC_PHRASE = "SOC(?:IETE)?\\.?(?: (?:CIV(?:ILE)?|COOP(?:ERATIVE)?|EXPL(?:OIT(?:ATION)?)?|D'EXPLOITATION|AGRIC(?:OLE)?|AGRICOL|VITICOL(?:E)?|VINICOLE|DE VINIFICATION)\\.?)+";
+const LEGAL = '(?:' + SOC_PHRASE + '|D\'EXPLOITATION(?: AGRICOLE| VITICOLE)?|SCEA|SCEV|SCAV|EARL|GAEC|SARL|SAS|SASU|SA|SC|SCI|SCV|SCA|GFA|GFV|GFR|EURL|SNC|STE|SOCIETE|SOC\\.?\\s?CIV\\.?\\s?AGRIC\\.?|SOC)';   // les formes longues avant les courtes
 const LEAD_LEGAL = new RegExp(`^${LEGAL}\\b\\.?\\s*`);
 const TAIL_LEGAL = new RegExp(`\\s*[-,]?\\s*\\b${LEGAL}\\.?$`);
 const LEAD_ARTICLE = /^(?:DU|DES|DE LA|DE L'|DE L’)\s*/;
 const NOT_WINE = /\b(DISTRIBUTION|HOLDING|IMMOBILI\w*|INVEST\w*|GESTION|SERVICES?|PRESTATIONS?|TRANSPORTS?|FINANCE\w*|PARTICIPATIONS?|LOCATIONS?|TRAVAUX|CONSEILS?|DEVELOPPEMENT|EXPLOITATIONS?|GROUPEMENT|PATRIMOINE|FONCIER\w*|INDIVISION)\b/;
+// Formes juridiques et sigles qui traînent au milieu ou à la fin (« CHATEAU COUTET SOC CIVILE », « … SOC COOP AG »,
+// « … LIMITED ») : ils ne font pas partie du nom du vin.
+const MID_LEGAL = /\b(?:SOC(?:IETE)?\.? (?:COOP(?:ERATIVE)?\.?|CIV(?:ILE)?\.?)(?: (?:AG|AGRIC|AGRICOLE|VINICOLE|VITICOLE|D'EXPLOITATION AGRICOLE)\b\.?)?|SCEA|SCEV|SCAV|EARL|GAEC|SARL|SASU|SCI|GFA|GFV|EURL|SNC|LLC|SRL|LTD|LIMITED|INC|GMBH)\b\.?/g;
+// Abréviations tronquées (« CAVE COOP AGRIC ST PANTALEON ») : la graphie complète n'est pas sûre, le nom est écarté.
+const ABBREV = /\b(COOP|COOPER|AGRIC|AG|VINIC|VINIF|VITICULT|VITIC|FERM)\b/;
+// Abréviations sans ambiguïté développées (« CHAT GRAND BARAIL », « SCEA CHATEAU HT BRETON »). « CH » seul ne l'est pas :
+// « CH DEPOIVRE ALAIN » est un prénom abrégé.
+const EXPAND = [[/^(?:CHAT|CHT)\b\.?/, 'CHATEAU'], [/^DOM\b\.?/, 'DOMAINE'], [/\bHT\b\.?/g, 'HAUT'], [/\bGRD\b\.?/g, 'GRAND']];
+// Spiritueux, cidres, bières : pas des vins (« DOMAINE PRIVE COGNAC », « DOMAINE ET DISTILLERIE BRILLOUET »).
+const SPIRITS = /\b(cognac|armagnac|calvados|distill\w*|distiller\w*|brasserie|bi[eè]re|cidre\w*|cider|whisk\w*|rhum|liqueurs?|spirits?)\b/i;
 const HEADS = ['CHATEAU', 'DOMAINE', 'DOMAINES', 'CLOS', 'MAS', 'MAISON', 'CHAMPAGNE', 'VIGNOBLES', 'CAVE', 'CELLIER', 'CRU'];
 
 /**
@@ -390,16 +418,25 @@ function sireneName(raw) {
   n = tidy(n);
   for (let prev = ''; prev !== n;) { prev = n; n = tidy(n.replace(LEAD_LEGAL, '').replace(TAIL_LEGAL, '')); }
   n = tidy(n.replace(LEAD_ARTICLE, ''));
-  n = tidy(n.split(' - ')[0]);                               // « CHATEAU LE PUY - JP & P AMOREAU » : la suite est un complément
+  for (const [re, to] of EXPAND) n = n.replace(re, to);
+  n = tidy(n.replace(MID_LEGAL, ' '));
+  for (let prev = ''; prev !== n;) { prev = n; n = tidy(n.replace(LEAD_LEGAL, '').replace(TAIL_LEGAL, '').replace(LEAD_ARTICLE, '')); }
+  n = tidy(n.split(/ - | \/ /)[0]);                               // « CHATEAU LE PUY - JP & P AMOREAU » : la suite est un complément
   // SIRENE remplace l'apostrophe par une espace : « DE L ESPERANCE » → « DE L'ESPERANCE ».
   n = n.replace(/\b([LD]) (?=[AEIOUYH])/g, "$1'");
   // Sociétés de service, de patrimoine ou de commerce qui portent un nom de vin : ce ne sont pas des vins.
-  if (NOT_WINE.test(n) || /\d/.test(n)) return null;
+  if (NOT_WINE.test(n) || SPIRITS.test(n) || ABBREV.test(n) || /\d/.test(n)) return null;
   // Initiales seules (« DOMAINE J LAURENS »), noms tronqués (« … »), lettres triplées (« VENELLLES ») : graphie douteuse.
   if (/(^| )[A-Z](?= |$)/.test(n) || /\.\.|\.$/.test(n) || /([A-Z])\1\1/.test(n)) return null;
+  // Initiales groupées sans voyelle (« JP », « JM », « JFB ») : un bout de nom de personne, pas un nom de vin.
+  if (/(^| )(?!ST\b)[B-DF-HJ-NP-TV-Z]{2,3}(?= |$)/.test(n)) return null;
   const words = n.split(' ');
   if (!HEADS.includes(words[0].replace(/['’]$/, ''))) return null;
   if (words.length < 2 || /^(DE|DU|DES|LA|LE|LES|D'|L')$/.test(words.at(-1))) return null;   // « DOMAINE », « CHATEAU DE »
+  // « MAS ET FILS » : « Mas » est ici un nom de famille, pas un mas.
+  if (/^(ET|&)$/.test(words[1])) return null;
+  // Mot de tête suivi de 3 lettres au plus (« DOMAINE BH ») : trop court pour être sûr que c'est un nom de vin.
+  if (words.slice(1).filter((w) => !/^(DE|DU|DES|LA|LE|LES)$/.test(w)).join('').replace(/[^A-Z]/g, '').length <= 3) return null;
   n = n.replace(/\bCHATEAU\b/g, 'Château').replace(/\bCOTES\b/g, 'Côtes').replace(/\bCOTE\b/g, 'Côte');
   return caseName(n);
 }
@@ -436,8 +473,13 @@ async function noms(places) {
     if (kept.length < list.length) console.log(`  ${label} : ${list.length - kept.length} noms de lieu écartés`);
     return kept;
   };
-  const wikidata = notPlace('Wikidata', await wikidataDomaines());
-  const sirene = notPlace('SIRENE', await sireneNames());
+  const noSpirits = (label, list) => {
+    const kept = list.filter((n) => !SPIRITS.test(n));
+    if (kept.length < list.length) console.log(`  ${label} : ${list.length - kept.length} spiritueux, cidres ou bières écartés`);
+    return kept;
+  };
+  const wikidata = notPlace('Wikidata', noSpirits('Wikidata', await wikidataDomaines()));
+  const sirene = notPlace('SIRENE', noSpirits('SIRENE', await sireneNames()));
   return merge('nom', [['classements officiels', CLASSEMENTS], ['Wikidata (domaine viticole)', wikidata], ['SIRENE', sirene]]);
 }
 
@@ -455,7 +497,7 @@ const block = (list) => list.reduce((lines, v, i) => { if (i % 12 === 0) lines.p
 
 const appellation = await appellations();
 const region = merge('region', [['liste du script', REGIONS]]);
-const vocab = { nom: await noms([...appellation, ...region]), appellation, region, cepage: await cepages() };
+const vocab = { nom: await noms([...appellation, ...region, ...igpNames]), appellation, region, cepage: await cepages() };
 
 const js = `// FICHIER GÉNÉRÉ par scripts/build-vocab.mjs le ${TODAY} : NE PAS MODIFIER À LA MAIN, relancer le script.
 // Dictionnaire de départ de la correction des noms (chargé à la demande, au moment d'une lecture par Gemini).

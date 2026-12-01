@@ -79,7 +79,7 @@ Il n'y a volontairement **pas de fichier `.env`** : l'app n'a pas de serveur, et
 - **Noms de domaines** : classements officiels (1855, Graves, Saint-Émilion ; orthographe de référence), Wikidata (CC0), et répertoire **SIRENE** de l'INSEE (Licence Ouverte Etalab 2.0) via `recherche-entreprises.api.gouv.fr` : sociétés de culture de la vigne et de vinification seulement, jamais d'entrepreneur individuel, forme juridique retirée, et seulement les noms qui commencent par Château, Domaine, Clos, Mas, Maison, Champagne, Vignobles, Cave, Cellier ou Cru.
 - Doublons fusionnés après normalisation (accents, majuscules, ponctuation) : la graphie des classements l'emporte, puis Wikidata, puis SIRENE. Dans l'app, les corrections de l'utilisateur et sa cave passent avant ce dictionnaire.
 
-Dernière génération : 2026-11-30 (la date est aussi en tête de `js/vocab.js`). Pour le refaire :
+Dernière génération : 2026-12-01 (la date est aussi en tête de `js/vocab.js`). Pour le refaire :
 
 ```bash
 node scripts/build-vocab.mjs   # quelques minutes ; téléchargements gardés dans scripts/.cache/ (non versionné)

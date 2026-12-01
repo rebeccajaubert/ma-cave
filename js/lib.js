@@ -960,7 +960,11 @@ export function matchValue(heard, src = {}) {
   const [best, next] = ranked;
   // Sûr : le meilleur est assez proche, sans mot de tête contradictoire, le suivant nettement plus loin,
   // et aucun nom plus long qui commence comme ce qui a été entendu.
-  if (best.score <= max && !best.mixed && !best.prefix && (!next || next.score >= best.score + 2)
+  // Le dictionnaire (des milliers de domaines) ne corrige seul qu'à 1 lettre près ou au même son (score 0) :
+  // à 2 lettres, un vin absent du dictionnaire y a trop souvent un voisin réel (« Meursault » / « Boursault »).
+  // Il est alors seulement proposé ; la cave et la mémoire, choisies par l'utilisateur, gardent l'écart normal.
+  const closeEnough = best.score <= max && (best.source !== 'dico' || best.score <= 1);
+  if (closeEnough && !best.mixed && !best.prefix && (!next || next.score >= best.score + 2)
     && !ranked.some((c) => c !== best && c.prefix)) {
     return { entendu, valeur: shown(best), etat: 'sure', propositions: ranked.slice(1, MATCH_MAX + 1).map(shown), source: best.source };
   }
