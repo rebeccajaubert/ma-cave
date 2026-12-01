@@ -228,6 +228,18 @@ const COLOUR = { N: 'noir', B: 'blanc', G: 'gris', RS: 'rose', RG: 'rouge' };
 const NOT_WINE_GRAPE = new Set(['Giulio Questi', 'Cécube', 'Flame Seedless', 'Ruby Roman', 'Red Globe', 'Shine Muscat', 'Sultanine',
   'Italia', 'Cardinal', 'Dattier de Beyrouth', 'Black Corinth', 'Perle', 'Perle de Czabah'].map(normKey));
 
+// Noms de famille qu'on dit seuls (« du cabernet », « un muscat ») : ils ne sont pas des cépages à part entière dans les
+// listes, il faut donc les déduire des sources, jamais les écrire de mémoire. Deux règles :
+// - premier mot commun à au moins deux cépages plantés en France (OpenWines / FranceAgriMer, après développement des
+//   abréviations : « CABER.SAUVIGNON N » et « CABERNET FRANC N » → « Cabernet ») ;
+// - cépage connu (≥ 5 articles Wikipédia) nommé « X noir/blanc/gris… » : « X » seul (« Mondeuse noire » → « Mondeuse »),
+//   comme « GAMAY N » → « Gamay » plus bas.
+// Sources : https://raw.githubusercontent.com/OpenWines/area_cepages_france/master/data/area_cepages_france_yearly.csv
+// et https://query.wikidata.org (cépages, Q958314). Exclus : adjectifs des abréviations (« GR. », « PT. »), et
+// « Douce » (« Douce noire » se dit en entier : « douce » seul est un mot courant, il serait corrigé à tort).
+const NOT_FAMILY = new Set(['gros', 'petit', 'petite', 'douce']);
+const COLOUR_TAIL = /^(\S+) (noir|noire|blanc|blanche|gris|grise|rouge)$/i;
+
 /** Libellé Wikidata d'un cépage : sans précision entre parenthèses, avec majuscules (« cabernet sauvignon » → « Cabernet Sauvignon »). */
 const grapeLabel = (s) => caseName(tidy(String(s ?? '').replace(/\(.*?\)/g, ' ').replace(/\s(N|B|G|Rs|Rg)$/, '')));   // « Carignan N »
 
@@ -263,6 +275,22 @@ async function cepages() {
     french.push(...new Set([...forms, own]));
   }
   console.log(`  OpenWines : ${planted.length} cépages plantés ; sans équivalent Wikidata : ${unmatched.join(', ') || 'aucun'}`);
+  // Familles dites seules (voir NOT_FAMILY plus haut) : premier mot partagé par au moins deux cépages plantés.
+  const heads = new Map();
+  for (const code of planted) {
+    let base = code.replace(/[\s.]+(N|B|G|RS|RG)$/, '');
+    for (const [re, to] of OW_ABBR) base = base.replace(re, to);
+    const words = tidy(base).split(' ');
+    if (words.length < 2 || /\./.test(words[0])) continue;
+    const k = normKey(words[0]); if (!heads.has(k)) heads.set(k, new Set()); heads.get(k).add(normKey(base));
+  }
+  const families = [...heads].filter(([k, set]) => set.size >= 2 && !NOT_FAMILY.has(k)).map(([k]) => byKey.get(k) || caseName(k));
+  for (const g of grapes) {
+    const m = g.links >= 5 && grapeLabel(g.fr || g.en).match(COLOUR_TAIL);
+    if (m && !NOT_FAMILY.has(normKey(m[1]))) families.push(byKey.get(normKey(m[1])) || caseName(m[1]));
+  }
+  console.log(`  Familles dites seules : ${[...new Set(families)].join(', ')}`);
+  french.push(...families);
   // Grands cépages étrangers : au moins 5 articles Wikipédia (les cépages obscurs feraient des voisins trompeurs).
   const famous = grapes.filter((g) => g.links >= 5).map((g) => grapeLabel(g.fr || g.en))
     .filter((n) => !NOT_WINE_GRAPE.has(normKey(n)) && !/\b(doc|docg|aoc|dop)$|de table\b/i.test(n));
