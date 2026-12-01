@@ -55,8 +55,10 @@ async function restoreData(d, what) {
   const mem = memoryFromBackup(getMemory(), d.corrections);
   if (mem && !saveMemory(mem)) {
     console.warn('Mémoire des corrections non restaurée (stockage bloqué)');
-    toast('Bouteilles restaurées, mais pas les corrections retenues (stockage plein ou bloqué)');
-    await new Promise((r) => setTimeout(r, 2500));   // le temps de lire le message avant le rechargement
+    // Message bloquant jusqu'au rechargement : avec un simple message passager, l'app restait utilisable quelques
+    // secondes avec les anciennes fiches en mémoire, et un enregistrement aurait pu écraser une bouteille restaurée.
+    // Les deux boutons rechargent : la restauration n'est jamais annulée pour un problème de mémoire.
+    await ask('Bouteilles restaurées, mais pas les corrections retenues (stockage plein ou bloqué). L\'application va se recharger.', 'OK', 'Fermer');
   }
   location.reload();
 }

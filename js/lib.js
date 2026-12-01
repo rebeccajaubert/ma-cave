@@ -983,7 +983,18 @@ export function matchValue(heard, src = {}) {
   if (win) {
     return { entendu, valeur: shown(win), etat: 'sure', propositions: ranked.filter((c) => c !== win).slice(0, MATCH_MAX).map(shown), source: win.source };
   }
-  return { entendu, valeur: entendu, etat: 'doute', propositions: ranked.slice(0, MATCH_MAX).map(shown), source: ranked[0].source };
+  // Doute venu du seul dictionnaire (rien de la cave) : des milliers de domaines, un vrai nom absent du dictionnaire
+  // (« Château Gloria », « Pétrus ») y a presque toujours un voisin. Pour ne pas demander « Vouliez-vous dire ? »
+  // à tort, on ne montre que les voisins dans l'écart normal, ou les noms tronqués possibles (`prefix`), et toujours au
+  // même mot de tête (ou entendu sans mot de tête : « Gloria Ferrer » n'est pas proposé pour « Château Gloria »).
+  // Ce filtre ne touche que l'affichage : un concurrent écarté empêche toujours la correction seule. S'il ne reste
+  // rien, le nom entendu est gardé sans question.
+  let shownList = ranked;
+  if (!ranked.some((c) => c.source === 'cave')) {
+    shownList = ranked.filter((c) => (c.prefix || c.score <= max) && !c.mixed && (!head || c.e.head === head));
+    if (!shownList.length) return none();
+  }
+  return { entendu, valeur: entendu, etat: 'doute', propositions: shownList.slice(0, MATCH_MAX).map(shown), source: shownList[0].source };
 }
 
 /** Cépages d'un champ (« Merlot, Cabernet » ou « Merlot et Cabernet ») : même découpage pour corriger et pour apprendre. */
@@ -1097,10 +1108,10 @@ export function learn(mem, { champ, entendu, enregistre, choisi = false, dansDic
   const r = normKey(enregistre ?? '');
   const items = base.items.filter((it) => !(it.champ === champ && it.entendu === r));
   const mot = String(enregistre ?? '').trim();
-  // Seuil sur le texte le plus court : deux vins différents de même forme (Margaux / Talbot) ne passent pas.
-  // On compare sans l'en-tête générique (« château »…) : sinon deux vins différents paraissent proches.
-  const sansTete = (k) => { const [premier, ...reste] = k.split(' '); return reste.length && GENERIC_HEADS.includes(premier) ? reste.join(' ') : k; };
-  const ce = sansTete(e), cr = sansTete(r);
+  // Seuil relatif au texte le plus court : deux vins différents qui se ressemblent un peu (« Margaux » / « Marquis »,
+  // 4 lettres d'écart sur 7) ne passent pas. On compare sans l'en-tête générique (« château »…), avec le même
+  // découpage que les index (`splitHead`) : sinon deux vins différents paraissent proches par leur seul en-tête.
+  const ce = splitHead(e).core, cr = splitHead(r).core;
   const proche = ce && cr && (soundKey(ce) === soundKey(cr) || editDistance(ce, cr) <= Math.max(2, Math.floor(0.4 * Math.min(ce.length, cr.length))));
   if (e && r && e !== r && !dansDico && mot && mot.length <= MEMORY_TEXT_MAX && e.length <= MEMORY_TEXT_MAX && (choisi || proche)) {
     const k = keyOf({ champ, entendu: e });
@@ -1163,11 +1174,13 @@ export function memoryRows(mem) {
 
 /**
  * Question posée avant d'oublier une correction (texte brut : `ask` l'affiche avec `textContent`).
+ * `entendu` est rangé sous sa clé normalisée (« chateau talbo ») : on le montre en casse de nom (« Chateau Talbo ») ;
+ * les accents perdus à la normalisation ne reviennent pas, c'est sans gêne pour reconnaître la faute.
  * @param {{ entendu: string, mot: string }} row
  * @returns {string}
  */
 export function forgetQuestion(row) {
-  return `Oublier cette correction ? L'app ne corrigera plus « ${row.entendu} » en « ${row.mot} ».`;
+  return `Oublier cette correction ? L'app ne corrigera plus « ${displayCase(row.entendu)} » en « ${row.mot} ».`;
 }
 
 /**
@@ -1178,7 +1191,7 @@ export function forgetQuestion(row) {
  */
 export function corrListHtml(rows) {
   if (!rows.length) return '<div class="empty">Aucune correction retenue pour l\'instant.</div>';
-  return rows.map((r, i) => `<div class="row corr-item"><span class="main"><div class="n">« ${esc(r.entendu)} » → « ${esc(r.mot)} »</div>
+  return rows.map((r, i) => `<div class="row corr-item"><span class="main"><div class="n">« ${esc(displayCase(r.entendu))} » → « ${esc(r.mot)} »</div>
     <div class="s">${esc(CORR_NAMES[r.champ] || r.champ)}</div></span><button class="btn danger" data-act="corr-forget" data-i="${i}">Oublier</button></div>`).join('');
 }
 
@@ -1222,47 +1235,58 @@ export function pickSet(notes, set) {
  * Nouvel état de correction d'un formulaire après un remplissage : pour chaque champ écrit, ce que Gemini avait
  * compris remplace l'ancien, sa note (zone sous le champ) est remplacée ou retirée, et un ancien choix est oublié
  * (ce n'est plus ce que l'utilisateur a choisi). Un champ vidé par la lecture n'a plus rien de compris.
- * @param {{ heard: Record<string, string>, notes: Record<string, object>, chosen: string[] }} state
+ * `wrote` garde ce que l'app a écrit dans chaque champ (la valeur corrigée) : à l'enregistrement, une correction
+ * laissée telle quelle n'apprend rien (l'utilisateur ne l'a peut-être même pas vue).
+ * @param {{ heard: Record<string, string>, notes: Record<string, object>, chosen: string[], wrote?: Record<string, string> }} state
  * @param {Record<string, object>} written rapprochements des champs écrits (`pickSet`)
  * @param {string[]} [cleared] champs vidés
- * @returns {{ heard: Record<string, string>, notes: Record<string, object>, chosen: string[] }}
+ * @returns {{ heard: Record<string, string>, notes: Record<string, object>, chosen: string[], wrote: Record<string, string> }}
  */
 export function recordFill(state, written, cleared = []) {
-  const heard = { ...(state?.heard || {}) }, notes = { ...(state?.notes || {}) };
+  const heard = { ...(state?.heard || {}) }, notes = { ...(state?.notes || {}) }, wrote = { ...(state?.wrote || {}) };
   let chosen = [...(state?.chosen || [])];
-  for (const f of cleared) { delete heard[f]; delete notes[f]; chosen = chosen.filter((c) => c !== f); }
+  for (const f of cleared) { delete heard[f]; delete notes[f]; delete wrote[f]; chosen = chosen.filter((c) => c !== f); }
   for (const [f, m] of Object.entries(written || {})) {
-    heard[f] = m.entendu;
+    heard[f] = m.entendu; wrote[f] = m.valeur;
     if (m.etat === 'sure' || m.etat === 'doute') notes[f] = m; else delete notes[f];
     chosen = chosen.filter((c) => c !== f);
   }
-  return { heard, notes, chosen };
+  return { heard, notes, chosen, wrote };
 }
 
 /**
  * Leçons d'un enregistrement réussi : pour chaque champ rempli par Gemini (`heard`), `learn` (qui retient
  * « compris → enregistré » si c'est une faute corrigée) ; pour un champ tapé à la main, enregistrer X oublie
  * toujours « X → … » (l'utilisateur dit que X est juste : mémoire et fiches ne se contredisent jamais).
+ * On n'apprend que de l'utilisateur : une proposition qu'il a choisie (`chosen`), ou une valeur qu'il a retapée
+ * (différente de ce que l'app avait écrit, `wrote`). Une correction de l'app enregistrée telle quelle n'apprend
+ * rien : la cave a « Château Simon », la photo lit « Château Simone » (un autre vin, réel), corrigé en « Simon » ;
+ * l'utilisateur enregistre sans l'avoir vu → retenir « Simone → Simon » corrigerait ce vin à tort pour toujours.
  * @param {object} mem mémoire actuelle (non modifiée)
- * @param {{ heard: Record<string, string>, chosen: string[] }} snap état du formulaire pris avant l'enregistrement
+ * @param {{ heard: Record<string, string>, chosen: string[], wrote?: Record<string, string> }} snap état du
+ *   formulaire pris avant l'enregistrement ; sans `wrote` pour un champ, l'app est censée y avoir écrit `heard`
  * @param {object} rec fiche enregistrée
  * @param {(champ: string, valeur: string) => boolean} inDict la valeur comprise est-elle dans le dictionnaire ?
  * @param {number} now
  * @returns {{ v: 1, items: object[] }}
  */
-export function saveLessons(mem, { heard = {}, chosen = [] } = {}, rec = {}, inDict = () => false, now = Date.now()) {
+export function saveLessons(mem, { heard = {}, chosen = [], wrote = {} } = {}, rec = {}, inDict = () => false, now = Date.now()) {
   let next = readMemory(mem);
   for (const f of CORR_FIELDS) {
     const saved = String(rec?.[f] ?? '').trim();
     const said = typeof heard[f] === 'string' ? heard[f] : '';
+    const put = typeof wrote?.[f] === 'string' ? wrote[f] : said;
+    const choisi = chosen.includes(f);
     // Le cépage est corrigé cépage par cépage (`correctField`) : on apprend donc aussi cépage par cépage, en les
     // appariant par rang ; si le nombre diffère, on ne sait pas qui correspond à qui et on n'apprend rien.
-    const pairs = f !== 'cepage' ? [[said, saved]] : (() => {
-      const h = splitCepages(said), r = splitCepages(saved);
-      return h.length && h.length === r.length ? h.map((p, i) => [p, r[i]]) : r.map((p) => ['', p]);
+    // Chaque paire porte aussi ce que l'app avait écrit à ce rang (pour savoir si l'utilisateur l'a retapé).
+    const pairs = f !== 'cepage' ? [[said, saved, put]] : (() => {
+      const h = splitCepages(said), r = splitCepages(saved), w = splitCepages(put);
+      return h.length && h.length === r.length ? h.map((p, i) => [p, r[i], w.length === r.length ? w[i] : null]) : r.map((p) => ['', p, null]);
     })();
-    for (const [e, r] of pairs) {
-      if (e) next = learn(next, { champ: f, entendu: e, enregistre: r, choisi: chosen.includes(f), dansDico: !!inDict(f, e) }, now);
+    for (const [e, r, w] of pairs) {
+      const untouched = !choisi && w != null && normKey(w) === normKey(r);
+      if (e && !untouched) next = learn(next, { champ: f, entendu: e, enregistre: r, choisi, dansDico: !!inDict(f, e) }, now);
       else if (r) next = forget(next, f, r);   // enregistrer X dit que X est juste
     }
     if (f === 'cepage' && saved) next = forget(next, f, saved);   // une ancienne entrée « champ entier » éventuelle
@@ -1280,7 +1304,7 @@ export function saveLessons(mem, { heard = {}, chosen = [] } = {}, rec = {}, inD
 export function fillMessage(kind, notes) {
   const head = kind === 'photo' ? 'Étiquette lue' : 'Fiche remplie';
   const etats = Object.values(notes || {}).map((m) => m?.etat);
-  if (etats.includes('sure')) return `${head} : des noms ont été corrigés d'après votre cave. Vérifiez avant d'enregistrer.`;
+  if (etats.includes('sure')) return `${head} : des noms ont été corrigés. Vérifiez avant d'enregistrer.`;
   if (etats.includes('doute')) return `${head} : certains noms sont à vérifier (propositions sous le champ). Vérifiez avant d'enregistrer.`;
   return `${head} : vérifiez les champs avant d'enregistrer.`;
 }

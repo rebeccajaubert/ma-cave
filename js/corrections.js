@@ -72,15 +72,17 @@ export async function correctOut(out, fields, excludeId) {
 }
 
 // ---------- État de correction du formulaire ----------
-// Gardé dans le formulaire (data-heard, data-notes, data-chosen) pour survivre au redessin (photo prise ou retirée)
-// via formDraft / restoreCorrections, et lu à l'enregistrement pour apprendre.
+// Gardé dans le formulaire (data-heard, data-notes, data-chosen, data-wrote) pour survivre au redessin (photo prise ou
+// retirée) via formDraft / restoreCorrections, et lu à l'enregistrement pour apprendre. `wrote` : ce que l'app a écrit
+// dans chaque champ ; une correction enregistrée telle quelle n'apprend rien (voir saveLessons).
 const readJSON = (s) => { try { const o = JSON.parse(s || '{}'); return o && typeof o === 'object' && !Array.isArray(o) ? o : {}; } catch { return {}; } };
 const listOf = (s) => (s ? s.split(',').filter(Boolean) : []);
 function stateOf(form) {
-  return { heard: readJSON(form.dataset.heard), notes: readJSON(form.dataset.notes), chosen: listOf(form.dataset.chosen) };
+  return { heard: readJSON(form.dataset.heard), notes: readJSON(form.dataset.notes), chosen: listOf(form.dataset.chosen), wrote: readJSON(form.dataset.wrote) };
 }
 function setState(form, s) {
   form.dataset.heard = JSON.stringify(s.heard); form.dataset.notes = JSON.stringify(s.notes); form.dataset.chosen = s.chosen.join(',');
+  form.dataset.wrote = JSON.stringify(s.wrote || {});
 }
 
 /** Zone d'un champ : sous le champ, ou sous la ligne quand deux champs sont côte à côte (avec le nom du champ). */
@@ -124,28 +126,28 @@ export function showCorrections(form, notes, cleared = []) {
 /**
  * Après un redessin du formulaire (`showForm(id, draft)`) : remet l'état gardé dans le brouillon et redessine les zones.
  * @param {HTMLFormElement} form
- * @param {{ _heard?: string, _notes?: string, _chosen?: string }} draft
+ * @param {{ _heard?: string, _notes?: string, _chosen?: string, _wrote?: string }} draft
  */
 export function restoreCorrections(form, draft) {
   if (!form || !draft) return;
-  const s = { heard: readJSON(draft._heard), notes: readJSON(draft._notes), chosen: listOf(draft._chosen) };
+  const s = { heard: readJSON(draft._heard), notes: readJSON(draft._notes), chosen: listOf(draft._chosen), wrote: readJSON(draft._wrote) };
   setState(form, s);
   for (const [f, note] of Object.entries(s.notes)) drawZone(form, f, note);
 }
 
 /** État à garder dans le brouillon du formulaire (`formDraft`). */
 export function correctionDraft(form) {
-  return { _heard: form?.dataset.heard || '', _notes: form?.dataset.notes || '', _chosen: form?.dataset.chosen || '' };
+  return { _heard: form?.dataset.heard || '', _notes: form?.dataset.notes || '', _chosen: form?.dataset.chosen || '', _wrote: form?.dataset.wrote || '' };
 }
 
 /**
  * Instantané pris avant l'enregistrement (le formulaire disparaît ensuite).
  * @param {HTMLFormElement} form
- * @returns {{ heard: Record<string, string>, chosen: string[] }}
+ * @returns {{ heard: Record<string, string>, chosen: string[], wrote: Record<string, string> }}
  */
 export function correctionSnapshot(form) {
-  const s = form ? stateOf(form) : { heard: {}, chosen: [] };
-  return { heard: s.heard, chosen: s.chosen };
+  const s = form ? stateOf(form) : { heard: {}, chosen: [], wrote: {} };
+  return { heard: s.heard, chosen: s.chosen, wrote: s.wrote };
 }
 
 /**
@@ -187,7 +189,7 @@ $('sheetBody').addEventListener('click', (e) => {
   if (btn.dataset.act === 'corr-pick') {
     const v = note.propositions?.[+btn.dataset.i]; if (typeof v !== 'string') return;
     el.value = v; flash(el);
-    s.notes[champ] = { ...note, valeur: v, etat: 'choisi' };
+    s.notes[champ] = { ...note, valeur: v, etat: 'choisi' }; s.wrote[champ] = v;
     if (!s.chosen.includes(champ)) s.chosen.push(champ);
     setState(form, s); drawZone(form, champ, s.notes[champ]);
     // Choix explicite de l'utilisateur : comme un champ tapé, « Reparler » ne le remplacera plus (`chosen` sert à apprendre)
@@ -197,8 +199,10 @@ $('sheetBody').addEventListener('click', (e) => {
   } else {
     // « Remettre » / « Non, garder » : la valeur comprise est juste, on ne la corrigera plus
     el.value = note.entendu;
-    delete s.notes[champ]; s.chosen = s.chosen.filter((c) => c !== champ);
+    delete s.notes[champ]; s.chosen = s.chosen.filter((c) => c !== champ); s.wrote[champ] = note.entendu;
     setState(form, s); drawZone(form, champ, null);
+    // Comme une valeur tapée : « Reparler » ne doit pas reproposer la correction qu'on vient de refuser
+    markHand(form, champ);
     saveMemory(forget(getMemory(), champ, note.entendu));
   }
 });
