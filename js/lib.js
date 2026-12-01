@@ -1113,3 +1113,104 @@ export function mergeMemory(local, other) {
   for (const it of [...readMemory(local).items, ...readMemory(other).items]) byKey.set(keyOf(it), it);
   return { v: 1, items: capMemory([...byKey.values()]) };
 }
+
+// ---------- Correction dans la fiche (voix et photo) ----------
+// Les décisions sont ici (testées) ; js/corrections.js ne fait que charger les sources, dessiner et brancher.
+
+/** Champs dont l'orthographe est corrigée après une lecture de Gemini (jamais millésime, prix, note…). */
+export const CORR_FIELDS = ['nom', 'appellation', 'region', 'cepage'];
+
+/**
+ * Corrige sur place la réponse de Gemini (`out`) pour les champs de `fields` qui sont dans `CORR_FIELDS` et non vides.
+ * Tout est calculé avant d'écrire : si une source plante, `out` n'est pas modifié à moitié (aucune correction
+ * invisible). Les champs justes sont aussi rendus (état `aucune`) : ce que Gemini avait compris doit être gardé
+ * pour apprendre à l'enregistrement, même sans correction affichée.
+ * @param {object} out réponse de Gemini (modifiée : chaque champ prend la `valeur` du rapprochement)
+ * @param {string[]} fields champs que la lecture va remplir (jamais un champ tapé à la main)
+ * @param {(champ: string) => { memory?: Map<string, string>, cave?: object, dict?: object }} srcOf sources d'un champ
+ * @returns {Record<string, { entendu: string, valeur: string, etat: string, propositions: string[], source: string|null }>}
+ */
+export function correctOutput(out, fields, srcOf) {
+  const notes = {};
+  for (const f of fields) {
+    if (!CORR_FIELDS.includes(f) || notes[f]) continue;
+    const heard = String(out?.[f] ?? '').trim();
+    if (heard) notes[f] = correctField(f, heard, srcOf(f) || {});
+  }
+  for (const [f, m] of Object.entries(notes)) out[f] = m.valeur;
+  return notes;
+}
+
+/**
+ * Garde les rapprochements des seuls champs réellement écrits dans la fiche (valeur non vide dans `set`).
+ * @param {Record<string, object>} notes
+ * @param {Record<string, string>} set valeurs écrites ('' : champ vidé)
+ */
+export function pickSet(notes, set) {
+  return Object.fromEntries(Object.entries(notes || {}).filter(([f]) => typeof set?.[f] === 'string' && set[f] !== ''));
+}
+
+/**
+ * Nouvel état de correction d'un formulaire après un remplissage : pour chaque champ écrit, ce que Gemini avait
+ * compris remplace l'ancien, sa note (zone sous le champ) est remplacée ou retirée, et un ancien choix est oublié
+ * (ce n'est plus ce que l'utilisateur a choisi). Un champ vidé par la lecture n'a plus rien de compris.
+ * @param {{ heard: Record<string, string>, notes: Record<string, object>, chosen: string[] }} state
+ * @param {Record<string, object>} written rapprochements des champs écrits (`pickSet`)
+ * @param {string[]} [cleared] champs vidés
+ * @returns {{ heard: Record<string, string>, notes: Record<string, object>, chosen: string[] }}
+ */
+export function recordFill(state, written, cleared = []) {
+  const heard = { ...(state?.heard || {}) }, notes = { ...(state?.notes || {}) };
+  let chosen = [...(state?.chosen || [])];
+  for (const f of cleared) { delete heard[f]; delete notes[f]; chosen = chosen.filter((c) => c !== f); }
+  for (const [f, m] of Object.entries(written || {})) {
+    heard[f] = m.entendu;
+    if (m.etat === 'sure' || m.etat === 'doute') notes[f] = m; else delete notes[f];
+    chosen = chosen.filter((c) => c !== f);
+  }
+  return { heard, notes, chosen };
+}
+
+/**
+ * Leçons d'un enregistrement réussi : pour chaque champ rempli par Gemini (`heard`), `learn` (qui retient
+ * « compris → enregistré » si c'est une faute corrigée) ; pour un champ tapé à la main, enregistrer X oublie
+ * toujours « X → … » (l'utilisateur dit que X est juste : mémoire et fiches ne se contredisent jamais).
+ * @param {object} mem mémoire actuelle (non modifiée)
+ * @param {{ heard: Record<string, string>, chosen: string[] }} snap état du formulaire pris avant l'enregistrement
+ * @param {object} rec fiche enregistrée
+ * @param {(champ: string, valeur: string) => boolean} inDict la valeur comprise est-elle dans le dictionnaire ?
+ * @param {number} now
+ * @returns {{ v: 1, items: object[] }}
+ */
+export function saveLessons(mem, { heard = {}, chosen = [] } = {}, rec = {}, inDict = () => false, now = Date.now()) {
+  let next = readMemory(mem);
+  for (const f of CORR_FIELDS) {
+    const saved = String(rec?.[f] ?? '').trim();
+    if (typeof heard[f] === 'string' && heard[f]) {
+      next = learn(next, { champ: f, entendu: heard[f], enregistre: saved, choisi: chosen.includes(f), dansDico: !!inDict(f, heard[f]) }, now);
+    } else if (saved) next = forget(next, f, saved);
+  }
+  return next;
+}
+
+/**
+ * Zone affichée sous un champ corrigé ou douteux (vide pour `aucune`). Tous les textes passent par `esc` :
+ * ils viennent de Gemini, de la cave ou de la mémoire. Boutons `type="button"` : ils sont dans le formulaire,
+ * et ne doivent jamais l'envoyer. État `choisi` : une proposition a été prise, la zone se replie.
+ * @param {string} champ
+ * @param {{ entendu: string, etat: string, propositions: string[] }} note
+ * @param {string} [titre] nom du champ, quand la zone n'est pas juste sous lui (deux champs côte à côte)
+ * @returns {string}
+ */
+export function corrHtml(champ, note, titre = '') {
+  if (!note || !['sure', 'doute', 'choisi'].includes(note.etat)) return '';
+  const c = esc(champ), heard = esc(note.entendu);
+  const pre = titre ? `${esc(titre)} : ` : '';
+  const btn = (attrs, text) => `<button type="button" class="btn" ${attrs}>${text}</button>`;
+  const picks = note.etat === 'choisi' ? '' : (note.propositions || [])
+    .map((p, i) => btn(`data-act="corr-pick" data-for="${c}" data-i="${i}"`, esc(p))).join('');
+  const doute = note.etat === 'doute';
+  const text = doute ? 'Vouliez-vous dire ?' : `Corrigé (j'avais compris « ${note.entendu} »)`;
+  const keep = btn(`data-act="corr-keep" data-for="${c}"`, doute ? `Non, garder « ${heard} »` : `Remettre « ${heard} »`);
+  return `<p>${pre}${esc(text)}</p><div class="btns">${picks}${keep}</div>`;
+}

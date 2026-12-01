@@ -9,6 +9,7 @@
      scene.js    scène 3D (ne dépend que de data)    touch.js    gestes sur la scène
      cases.js    piles des cases maçonnées           sheet.js    fiche du bas, formulaire, actions
      autofill.js photo et voix                       search.js   recherche, barre du bas
+     corrections.js  correction des noms lus (voix, photo), mémoire des corrections, dictionnaire chargé à la demande
      menu.js     menu, réglages, aides               undo.js     barre « Annuler »
      updates.js  mises à jour de l'app               backup.js   sauvegardes et copies de sécurité
      demo.js     bouteilles d'exemple (dev)          app.js      point d'entrée (démarrage)

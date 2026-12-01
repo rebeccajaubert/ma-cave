@@ -226,3 +226,98 @@ test('mergeMemory : borné, et other l\'emporte même plus ancien', () => {
   assert.equal(memoryMap(mergeMemory(a, b), 'nom').get('talbo5x'), 'Autre');
   assert.equal(mergeMemory(a, c).items.length, MEMORY_MAX);
 });
+
+// ---------- Correction dans la fiche (voix et photo) ----------
+import { CORR_FIELDS, correctOutput, pickSet, recordFill, saveLessons, corrHtml } from '../js/lib.js';
+
+const srcCave = (vals) => (f) => ({ cave: buildIndex(vals[f] || []) });
+
+test('correctOutput : corrige sur place les champs sûrs, garde les douteux, ignore les autres champs', () => {
+  const out = { nom: 'Château Talbo', appellation: 'Saint-Julien', millesime: '2016', region: '', commentaire: 'Talbo' };
+  const notes = correctOutput(out, ['nom', 'appellation', 'millesime', 'region', 'commentaire'], srcCave({ nom: ['Château Talbot'], appellation: ['Saint-Julien'] }));
+  assert.equal(out.nom, 'Château Talbot');
+  assert.equal(notes.nom.etat, 'sure');
+  assert.equal(notes.nom.entendu, 'Château Talbo');
+  // Un champ juste est suivi (`aucune`) : ce que Gemini avait compris doit être connu pour apprendre à l'enregistrement
+  assert.equal(notes.appellation.etat, 'aucune');
+  assert.equal(out.millesime, '2016');
+  assert.equal(out.commentaire, 'Talbo');
+  assert.deepEqual(Object.keys(notes).sort(), ['appellation', 'nom']);
+});
+
+test('correctOutput : un champ absent de la liste (tapé à la main) n\'est jamais touché', () => {
+  const out = { nom: 'Château Talbo' };
+  const notes = correctOutput(out, ['appellation'], srcCave({ nom: ['Château Talbot'] }));
+  assert.equal(out.nom, 'Château Talbo');
+  assert.deepEqual(notes, {});
+});
+
+test('correctOutput : sans dictionnaire (non chargé), la mémoire et la cave corrigent quand même', () => {
+  const mem = learn(readMemory(null), { champ: 'nom', entendu: 'Talbo', enregistre: 'Château Talbot' }, 1);
+  const out = { nom: 'Talbo' };
+  const notes = correctOutput(out, ['nom'], (f) => ({ memory: memoryMap(mem, f), cave: buildIndex([]), dict: undefined }));
+  assert.equal(out.nom, 'Château Talbot');
+  assert.equal(notes.nom.source, 'memoire');
+});
+
+test('correctOutput : une source qui plante ne modifie rien à moitié', () => {
+  const out = { nom: 'Château Talbo', appellation: 'Margo' };
+  assert.throws(() => correctOutput(out, ['nom', 'appellation'], (f) => { if (f === 'appellation') throw new Error('x'); return { cave: buildIndex(['Château Talbot']) }; }));
+  assert.equal(out.nom, 'Château Talbo');
+});
+
+test('pickSet : seulement les champs réellement écrits (non vides)', () => {
+  const notes = { nom: { etat: 'sure' }, region: { etat: 'doute' }, cepage: { etat: 'aucune' } };
+  assert.deepEqual(Object.keys(pickSet(notes, { nom: 'X', cepage: '', millesime: '2016' })), ['nom']);
+});
+
+test('recordFill : retient ce qui a été compris, remplace les notes des champs réécrits, oublie les champs vidés', () => {
+  const m = (entendu, etat) => ({ entendu, valeur: entendu, etat, propositions: [], source: null });
+  let s = recordFill({ heard: {}, notes: {}, chosen: [] }, { nom: m('Talbo', 'sure'), region: m('Bordo', 'aucune') });
+  assert.deepEqual(s.heard, { nom: 'Talbo', region: 'Bordo' });
+  assert.deepEqual(Object.keys(s.notes), ['nom']);
+  s = { ...s, chosen: ['nom'] };
+  s = recordFill(s, { nom: m('Talbot', 'aucune'), cepage: m('Merlo', 'doute') }, ['region']);
+  assert.deepEqual(s.heard, { nom: 'Talbot', cepage: 'Merlo' });
+  assert.deepEqual(Object.keys(s.notes), ['cepage']);
+  assert.deepEqual(s.chosen, []);
+});
+
+test('saveLessons : apprend la faute corrigée à la main, oublie ce qui est enregistré tel quel', () => {
+  let mem = learn(readMemory(null), { champ: 'appellation', entendu: 'Saint Julian', enregistre: 'Saint-Julien' }, 1);
+  mem = learn(mem, { champ: 'region', entendu: 'Bordeaux', enregistre: 'Bordeau' }, 1);   // fausse correction ancienne
+  const rec = { nom: 'Château Talbot', appellation: 'Saint-Juliène', region: 'Bordeaux', cepage: '' };
+  const next = saveLessons(mem, { heard: { nom: 'Château Talbo' }, chosen: [] }, rec, () => false, 5);
+  assert.equal(memoryMap(next, 'nom').get(normKey('Château Talbo')), 'Château Talbot');
+  // Région tapée à la main « Bordeaux » : « Bordeaux → … » est oublié
+  assert.equal(memoryMap(next, 'region').size, 0);
+  // Appellation tapée : rien appris, l'ancienne entrée (autre clé) gardée
+  assert.equal(memoryMap(next, 'appellation').get(normKey('Saint Julian')), 'Saint-Julien');
+});
+
+test('saveLessons : jamais une valeur du dictionnaire, et une proposition choisie est retenue', () => {
+  const inDict = (champ, v) => champ === 'nom' && normKey(v) === 'chateau lagrange';
+  let next = saveLessons(readMemory(null), { heard: { nom: 'Château Lagrange' }, chosen: [] }, { nom: 'Château Lagrang' }, inDict, 1);
+  assert.equal(memoryMap(next, 'nom').size, 0);
+  next = saveLessons(readMemory(null), { heard: { nom: 'Tal Beau' }, chosen: ['nom'] }, { nom: 'Château Talbot' }, () => false, 1);
+  assert.equal(memoryMap(next, 'nom').get(normKey('Tal Beau')), 'Château Talbot');
+});
+
+test('corrHtml : textes exacts, tout passe par esc, boutons type=button', () => {
+  const sure = corrHtml('nom', { entendu: 'Talbo <b>', valeur: 'Château Talbot', etat: 'sure', propositions: ['Talboux "x"'] });
+  assert.ok(sure.includes('Corrigé (j&#39;avais compris « Talbo &lt;b&gt; »)'));
+  assert.ok(sure.includes('Remettre « Talbo &lt;b&gt; »'));
+  assert.ok(sure.includes('Talboux &quot;x&quot;'));
+  assert.ok(sure.includes('data-act="corr-pick" data-for="nom" data-i="0"'));
+  assert.ok(!sure.includes('<b>'));
+  assert.ok([...sure.matchAll(/<button/g)].length === [...sure.matchAll(/<button type="button"/g)].length);
+  const doute = corrHtml('region', { entendu: 'Bordo', valeur: 'Bordo', etat: 'doute', propositions: ['Bordeaux', 'Bord'] }, 'Région');
+  assert.ok(doute.includes('Région : Vouliez-vous dire ?'));
+  assert.ok(doute.includes('Non, garder « Bordo »'));
+  assert.equal([...doute.matchAll(/corr-pick/g)].length, 2);
+  const choisi = corrHtml('nom', { entendu: 'Talbo', valeur: 'Château Talbot', etat: 'choisi', propositions: ['A'] });
+  assert.ok(choisi.includes('Corrigé (j&#39;avais compris « Talbo »)'));
+  assert.ok(!choisi.includes('corr-pick'));
+  assert.equal(corrHtml('nom', { entendu: 'x', etat: 'aucune', propositions: [] }), '');
+  assert.ok(CORR_FIELDS.includes('cepage'));
+});

@@ -206,6 +206,10 @@ body.laying #updateBar { display: none; }
 .autofill .btn.rec { background: var(--danger); border-color: var(--danger); color: #fff; }
 #voiceText { width: 100%; min-height: 84px; font-size: 17px; }
 #form input.filled, #form textarea.filled { background: #fff6c8; }
+/* Correction des noms : zone sous un champ corrigé ou douteux (propositions, « Remettre »), dans le style de .help */
+.corr { margin: -4px 0 14px; color: var(--muted); font-size: 15px; line-height: 1.4; }
+.corr p { margin: 0 0 4px; }
+.corr .btns { margin-top: 4px; }
 #form input, #form textarea { transition: background-color .6s; }
 
 /* Menu et Réglages « Cave sombre » : bleu nuit (celui de la cave, en plus profond), crème et or (classe posée par showMenu / showSettings) */

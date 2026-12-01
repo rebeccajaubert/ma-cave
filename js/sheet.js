@@ -3,6 +3,7 @@ import { slotId, parseId, caseIdOf, qty, BOTTLE_D, pileOf, moveCase, undoMoveCas
 import { getApiKey, cleanApiKey, setApiKey, clearApiKey } from './scan.js';
 import { checkScanKey, markHand, runScan, runVoice, showScanSettings, showVoiceZone, startVoice, stopVoice, voice } from './autofill.js';
 import { exportData, restoreCopy, showCopies } from './backup.js';
+import { correctionDraft, correctionSnapshot, learnFromSave, restoreCorrections } from './corrections.js';
 import { WINE_FIELDS, addToCase, capacityOf, isCasesRack, locText, removeBottles, styleOf, wineOf } from './cases.js';
 import { CONFIG_KEY, DEV, TYPES, allBottles, bottleAt, colNo, config, deleteRecord, rackName, persistBatch, records, saveRecord, saved, typeOf } from './data.js';
 import { clearDemo, seedDemo } from './demo.js';
@@ -261,6 +262,7 @@ function showForm(id, draft = null) {
   if (b._hand) $('form').dataset.hand = b._hand;
   if (b._auto) $('form').dataset.auto = b._auto;
   if (b._voice) showVoiceZone(b._voice);
+  if (draft) restoreCorrections($('form'), draft);   // zones sous les champs corrigés, et ce que Gemini avait compris
 }
 /** Valeurs actuellement saisies dans le formulaire. */
 function formDraft() {
@@ -269,6 +271,7 @@ function formDraft() {
   d.couleur = f.querySelector('.chip.on')?.dataset.couleur || 'rouge';
   d._touched = f.dataset.colorTouched === '1';   // l'utilisateur a-t-il choisi la couleur lui-même ?
   d._hand = f.dataset.hand || ''; d._auto = f.dataset.auto || ''; d._voice = $('voiceText')?.value || '';
+  Object.assign(d, correctionDraft(f));   // _heard, _notes, _chosen : corrections des noms
   return d;
 }
 /** Réaffiche le formulaire en gardant les saisies et la position de défilement. */
@@ -439,10 +442,12 @@ $('sheetBody').addEventListener('submit', async (e) => {
     const d = Object.fromEntries(Object.entries(formDraft()).filter(([k]) => !k.startsWith('_')));   // pas l'état du formulaire
     for (const k in d) d[k] = String(d[k]).trim();
     if (!d.nom) return toast('Indiquez au moins le nom');
-    if (isCasesRack(parseId(id).k)) { await submitCaseForm(id, d, more); return; }
+    const snap = correctionSnapshot(e.target);   // pris avant l'enregistrement : le formulaire disparaît ensuite
+    if (isCasesRack(parseId(id).k)) { await submitCaseForm(id, d, more, snap); return; }
     const rec = { ...old, ...d, quantite: qty(d), id, photo: draftPhoto, ajout: old?.ajout || Date.now() };
     delete rec.vide; delete rec.demo;   // une fiche modifiée par l'utilisateur n'est plus une bouteille d'exemple
     if (!await saveRecord(rec)) return;   // enregistré sur l'appareil avant de confirmer
+    learnFromSave(snap, rec);   // seulement une fois la fiche écrite
     refresh(); const { k, c, r } = parseId(id); selectSlot(k, c, r); saved('Fiche enregistrée');
     if (more) startMode('copy', rec);
   } else if (e.target.id === 'configForm') {
@@ -460,11 +465,13 @@ $('sheetBody').addEventListener('submit', async (e) => {
 /**
  * Formulaire dans une case maçonnée. Nouvelle saisie (`id` = la case) : N bouteilles en haut de la pile.
  * Modification d'une bouteille : elle seule, ou aussi ses jumelles de la même case si l'utilisateur le veut.
+ * `snap` : ce que Gemini avait compris (`correctionSnapshot`), pour apprendre une fois la fiche écrite.
  */
-async function submitCaseForm(id, d, more) {
+async function submitCaseForm(id, d, more, snap) {
   const wine = wineOf({ ...d, photo: draftPhoto });
   if (!parseId(id).u) {
     const n = qty(d), added = await addToCase(id, wine, n); if (!added) return;
+    learnFromSave(snap, wine);
     refresh(); showCase(id, added.map((b) => b.id)); saved(n > 1 ? `${n} bouteilles ajoutées` : 'Bouteille ajoutée');
     if (more) startMode('copy', added[0]);
     return;
@@ -478,6 +485,7 @@ async function submitCaseForm(id, d, more) {
     others = twins.map((x) => { const y = { ...x }; for (const f of changed) y[f] = rec[f]; delete y.demo; return y; });
   }
   if (!await persistBatch([rec, ...others], [])) return;   // enregistré sur l'appareil avant de confirmer
+  learnFromSave(snap, rec);
   refresh(); selectBottle(id); saved(others.length ? `${others.length + 1} fiches enregistrées` : 'Fiche enregistrée');
   if (more) startMode('copy', rec);
 }

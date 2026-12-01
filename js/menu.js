@@ -2,6 +2,7 @@
 import { parseId, caseIdOf, esc, caveSummary, totalBottles, qty, rackLimits, STYLES, RACK_ORDER, rackGrid, rackSize, meters, clamp, recordsIn, drinkSoon, colIndex, rackOrderFromEntrance } from './lib.js';
 import { getApiKey } from './scan.js';
 import { markHand } from './autofill.js';
+import { dropCorrection } from './corrections.js';
 import { copiesInfo, lastBackupText, storageLine, storageProtected } from './backup.js';
 import { styleOf } from './cases.js';
 import { DEV, TYPES, allBottles, colNo, config, rackName, persist, records } from './data.js';
@@ -136,8 +137,12 @@ function updateSize(box) {
   box.querySelector('[data-size]').textContent = sizeText(style, clamp(parseInt(v('cols')) || 0, 0, lim.cols), clamp(parseInt(v('rows')) || 0, 0, lim.rows), k);
 }
 $('sheetBody').addEventListener('input', (e) => { const box = e.target.closest('#configForm [data-rack]'); if (box) updateSize(box); });
-// Fiche : un champ tapé à la main n'est plus jamais remplacé par la voix (les valeurs posées par le code ne déclenchent pas « input »)
-$('sheetBody').addEventListener('input', (e) => { if (e.target.form?.id === 'form' && e.target.name) markHand(e.target.form, e.target.name); });
+// Fiche : un champ tapé à la main n'est plus jamais remplacé par la voix (les valeurs posées par le code ne déclenchent pas « input »),
+// ni corrigé : sa zone de correction se ferme
+$('sheetBody').addEventListener('input', (e) => {
+  if (e.target.form?.id !== 'form' || !e.target.name) return;
+  markHand(e.target.form, e.target.name); dropCorrection(e.target.form, e.target.name);
+});
 /** Choix d'un type de rangement dans les réglages : met à jour l'aide et les maximums affichés. */
 export function pickStyle(chip) {
   const box = chip.closest('[data-rack]'), k = box.dataset.rack, style = chip.dataset.style, lim = rackLimits(k, style);
