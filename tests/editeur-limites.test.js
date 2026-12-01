@@ -44,3 +44,14 @@ test('problemText nomme le casier', () => {
   assert.match(problemText({ kind: 'dehors', keys: ['G'], amount: 0.1 }, base), /« Mur gauche » sortirait de la cave/);
   assert.match(problemText({ kind: 'passage', keys: ['G'], amount: 0.1 }, base), /60 cm de passage devant « Mur gauche »/);
 });
+
+test('vault : voûte aplatie quand la hauteur baisse (3,34 m → 2,9 m)', () => {
+  const v = vault({ ...base, cave: { ...base.cave, hauteur: 2.9 } });
+  assert.ok(Math.abs(v.s - 1.23) < 0.01, String(v.s)); assert.ok(Math.abs(v.s + v.rise - 2.9) < 1e-9);
+});
+test('ancien réglage avec un mur écarté du mur : la voûte reste un demi-cercle, sans problème', () => {
+  const c = normalizeConfig({ rev: 3, racks: { G: { style: 'cases', cols: 6, rows: 5, x: 0.3 }, IG: { style: 'cases', cols: 6, rows: 5 }, ID: { style: 'metal', cols: 36, rows: 15 }, D: { style: 'metal', cols: 36, rows: 15 } } });
+  const v = vault(c);
+  assert.ok(Math.abs(v.rise - 2.6) < 1e-9, `flèche ${v.rise}`);   // demi-cercle de 2,60 m, comme avant l'éditeur
+  assert.deepEqual(layoutProblems(c), []);
+});

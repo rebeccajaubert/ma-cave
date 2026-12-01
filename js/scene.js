@@ -181,7 +181,7 @@ function withEdges(mesh) { mesh.add(new THREE.LineSegments(new THREE.EdgesGeomet
 const rackLabelTex = (text) => canvasTex(512, 128, (g, w, h) => {
   g.fillStyle = '#ffffff'; g.beginPath(); if (g.roundRect) g.roundRect(4, 14, w - 8, h - 28, 50); else g.rect(4, 14, w - 8, h - 28); g.fill();   // roundRect : Safari 16+
   g.fillStyle = '#10294a'; g.textAlign = 'center'; g.textBaseline = 'middle';
-  g.font = '600 50px -apple-system, "Helvetica Neue", sans-serif'; g.fillText(text, w / 2, h / 2 + 3);
+  g.font = '600 50px -apple-system, "Helvetica Neue", sans-serif'; g.fillText(text, w / 2, h / 2 + 3, w - 40);   // un long nom est resserré, jamais coupé
 });
 function makeLabel(text, key) {
   const s = new THREE.Sprite(new THREE.SpriteMaterial({ map: rackLabelTex(text), depthTest: false, transparent: true }));
@@ -279,7 +279,8 @@ const caseMatCache = new Map();
 function caseMat(tex) { if (!caseMatCache.has(tex)) caseMatCache.set(tex, new THREE.MeshBasicMaterial({ map: tex })); return caseMatCache.get(tex); }
 /**
  * Centre et taille d'une case dans le repère du casier : [cx, cy, largeur, hauteur].
- * Colonne 0 = la plus proche de l'entrée (à droite du casier quand il est « retourné »).
+ * Colonne 0 : à gauche de qui regarde la face, ou à droite quand le casier est « retourné » (`flip`) ; le casier peut
+ * être en long ou en travers, ses bouteilles le suivent.
  */
 export function caseLocal(rack, c, r) {
   const { colW, rowH, colX, rowY } = rack.grid, w = colW[c], h = rowH[r];
@@ -653,7 +654,7 @@ function sizeAccepted(k, axis, index, size) {
 const cmText = (m) => `${Math.round(m * 100)} cm`;
 export function dragSeparator(l) {
   const { k, sel, drag } = adjust, rack = racks[k];
-  // Déplacement mesuré depuis l'entrée (colonnes) ou depuis le bas (étagères)
+  // Déplacement mesuré depuis la colonne 0 (sens du casier, `flip`) ou depuis le bas (étagères)
   const delta = sel.axis === 'col' ? (rack.flip ? -1 : 1) * (l.x - drag.from.x) : l.y - drag.from.y;
   const next = moveSeparator(drag.sizes, sel.i, delta, (index, size) => sizeAccepted(k, sel.axis, index, size));
   if (sel.axis === 'col') rk[k].colW = next; else rk[k].rowH = next;

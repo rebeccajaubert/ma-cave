@@ -2,7 +2,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { normalizeConfig, DEFAULT_CONFIG, isValidId, readStoredConfig, newRackKey, rackLabel, racksFromEntrance,
-  colNumber, colIndex, colOrigin, parseMeters, rackLimits, caveLength, straightWallHeight, rackGrid } from '../js/lib.js';
+  colNumber, colIndex, colOrigin, parseMeters, rackLimits, caveLength, rackGrid, vault } from '../js/lib.js';
 
 test('défaut : la cave de Verdelot, aux dimensions d\'aujourd\'hui', () => {
   const c = normalizeConfig(null);
@@ -25,9 +25,7 @@ test('ancien réglage (v4) : positions absolues et dimensions qu\'il a aujourd\'
   const W = (k) => rackGrid(c.racks[k]).W;
   const len = caveLength([{ W: W('G'), z: 1.2, island: false }, { W: W('IG'), z: 0, island: true }, { W: W('ID'), z: 0, island: true }, { W: W('D'), z: -2, island: false }]);
   assert.equal(c.cave.largeur, 5.2); assert.ok(Math.abs(c.cave.longueur - len) < 0.005);
-  // hauteur d'aujourd'hui : mêmes points que wallHeight() de scene.js (îlot : max(face, dos) et +4 cm)
-  const sw = straightWallHeight(2.6, [{ x: 1.9, top: 0.12 + 1.9 }, { x: 0.3, top: 0.12 + 1.9 + 0.04 }, { x: 0.7, top: 0.12 + 1.65 + 0.04 }, { x: 2.2, top: 0.12 + 1.65 }]);
-  assert.equal(c.cave.hauteur, Math.ceil((2.6 + sw) * 100 - 1e-9) / 100);
+  assert.ok(Math.abs(vault(c).rise - 2.6) < 1e-9);   // voûte en demi-cercle de 2,60 m, comme avant l'éditeur
   assert.equal(c.racks.G.x, undefined); assert.equal(c.racks.G.z, undefined);   // anciens décalages non réécrits
   assert.deepEqual(normalizeConfig(c), c);
 });

@@ -262,7 +262,7 @@ export function stepTool(btn) {
 /** Vide une colonne, une rangée ou tout le casier, après confirmation, avec possibilité d'annuler. */
 export async function clearPart(act) {
   const k = $('sheetBody').dataset.rack, rack = racks[k]; if (!rack) return;
-  // Colonne saisie telle que l'utilisateur la compte (depuis l'entrée) → index de la colonne dans le casier
+  // Colonne saisie telle que l'utilisateur la compte (depuis l'entrée, ou depuis la gauche en travers) → index de la colonne
   const colN = clamp((parseInt($('toolCol')?.value) || 1), 1, rack.cols), col = colIdx(k, colN);
   const row = clamp((parseInt($('toolRow')?.value) || 1), 1, rack.rows) - 1;
   const what = act === 'clear-col' ? { col } : act === 'clear-row' ? { row } : {};

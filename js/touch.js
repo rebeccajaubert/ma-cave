@@ -61,7 +61,7 @@ export function pick(cx, cy) {
   if (view.mode === 'rack') {
     const rack = racks[view.key], h = raycaster.intersectObject(rack.plane, false)[0]; if (!h) return null;
     const l = rack.group.worldToLocal(tmpV.copy(h.point));
-    // Colonne et rangée touchées (tailles éventuellement inégales), mesurées depuis l'entrée et depuis le bas
+    // Colonne et rangée touchées (tailles éventuellement inégales), mesurées depuis la colonne 0 (sens du casier, `flip`) et depuis le bas
     const fromEntry = rack.flip ? rack.W / 2 - l.x : l.x + rack.W / 2, { colX, rowY } = rack.grid;
     const c = clamp(lastAtMost(colX, fromEntry), 0, rack.cols - 1), r = clamp(lastAtMost(rowY, l.y - BASE), 0, rack.rows - 1);
     const hit = { type: 'slot', key: rack.key, c, r };

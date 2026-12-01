@@ -155,16 +155,15 @@ function legacyRacks(c) {
 
 /**
  * Dimensions qu'avait la cave avant l'éditeur, pour un ancien réglage : 5,20 m de large, la longueur qui contient
- * ses casiers (`caveLength`) et la hauteur de la voûte de 2,60 m de rayon posée sur le petit mur droit calculé pour
- * eux (`straightWallHeight`, mêmes points qu'alors). La maquette est ainsi identique après la mise à jour.
+ * ses casiers (`caveLength`) et la hauteur d'une voûte en demi-cercle de 2,60 m de rayon, posée sur le petit mur droit
+ * le plus bas qui passe au-dessus de chaque casier (au moins 30 cm). Les points vérifiés sont ceux de la règle actuelle
+ * (`vaultPoints`) : la voûte reste ainsi un demi-cercle, comme avant ; la maquette d'un réglage 1.0.0 est identique.
  */
 function legacyCave(racks) {
-  const list = LEGACY_RACKS.map((k) => {
-    const r = racks[k], g = rackGrid(r), island = k === 'IG' || k === 'ID';
-    const back = r.px + (r.dir === '-x' ? RACK_DEPTH : -RACK_DEPTH);
-    return { W: g.W, z: r.pz, island, x: island ? Math.max(Math.abs(r.px), Math.abs(back)) : Math.abs(r.px), top: BASE + g.H + (island ? 0.04 : 0) };
-  });
-  return { largeur: 5.2, longueur: ceilCm(caveLength(list)), hauteur: ceilCm(2.6 + straightWallHeight(2.6, list)) };
+  const a = 2.6, cfg = { cave: { largeur: 2 * a }, racks }, list = LEGACY_RACKS.map((k) => ({ W: rackGrid(racks[k]).W, z: racks[k].pz, island: k === 'IG' || k === 'ID' }));
+  let s = MIN_WALL;
+  for (const r of Object.values(racks)) for (const { x, t } of vaultPoints(cfg, r)) s = Math.max(s, t - a * spread(x, a));
+  return { largeur: 2 * a, longueur: ceilCm(caveLength(list)), hauteur: ceilCm(a + s) };
 }
 
 /** Dimensions lues, bornées et arrondies au centimètre ; illisibles → `def`. */
@@ -237,19 +236,6 @@ export function parseMeters(s) {
   return m ? Number(m[1].replace(',', '.')) : null;
 }
 
-/**
- * Réglage de la version 0.2.0 et avant (alvéoles partout, 12 colonnes). Utilisé pour un appareil qui a déjà
- * des fiches mais n'avait jamais enregistré de réglage : ses fiches restent ainsi à leur place.
- */
-export const LEGACY_CONFIG = normalizeConfig({   // écrit dans l'ancien format (révision 3), converti comme tout ancien réglage
-  nom: DEFAULT_CONFIG.nom,
-  rev: 3,
-  entree: 'avant',
-  racks: {
-    G: { style: 'alveoles', cols: 12, rows: 5 }, IG: { style: 'alveoles', cols: 12, rows: 6 },
-    ID: { style: 'alveoles', cols: 12, rows: 6 }, D: { style: 'alveoles', cols: 12, rows: 5 },
-  },
-});
 /** Faut-il figer l'ancien réglage ? Oui si des fiches existent alors qu'aucun réglage n'a jamais été enregistré. */
 export const needsLegacyConfig = (hasStoredConfig, recordCount) => !hasStoredConfig && recordCount > 0;
 
@@ -295,7 +281,7 @@ export function rackSize(style, cols, rows) {
 /** « 3,6 m » : mètres arrondis au décimètre, à la française. */
 export const meters = (m) => `${(Math.round(m * 10) / 10).toLocaleString('fr-FR')} m`;
 
-/** Réglage (type, colonnes, rangées) de chacun des quatre casiers. */
+/** Réglage (type, colonnes, rangées, position…) de chaque casier, par clé. */
 export const rackSizes = (c) => c.racks;
 
 // ---------- Vider un casier ----------
@@ -811,17 +797,6 @@ export function colIndex(rack, n, entree) {
 /** D'où se comptent les colonnes d'un casier : depuis l'entrée (en long) ou depuis la gauche (en travers). */
 export const colOrigin = (rack) => (along(rack) ? 'entree' : 'gauche');
 
-/**
- * Hauteur du petit mur droit sous la voûte, pour que la voûte passe au-dessus de tous les casiers (10 cm de marge), où
- * qu'ils soient : un casier haut rapproché d'un mur (îlot décalé) relève la voûte. Jamais moins de 30 cm.
- * @param {number} R rayon de la voûte (m)
- * @param {{x: number, top: number}[]} points distance au centre de la face de chaque casier et hauteur de son sommet (m)
- */
-export function straightWallHeight(R, points) {
-  let h = 0.3;
-  for (const { x, top } of points) h = Math.max(h, top + 0.1 - Math.sqrt(Math.max(0, R * R - x * x)));
-  return h;
-}
 
 // ---------- Géométrie de la cave et limites (éditeur de cave) ----------
 // Repère : x de côté (positif vers la droite vue de devant), z le long de la cave (positif vers le devant), origine au
@@ -882,8 +857,6 @@ export function vault(config) {
   s = Math.min(s, H - MIN_RISE);
   return { a, s, rise: H - s };
 }
-/** Hauteur du plafond à l'abscisse `x` (m). */
-export function ceilingAt(config, x) { const { a, s, rise } = vault(config); return s + rise * spread(Math.min(Math.abs(x), a), a); }
 
 const KINDS = ['dehors', 'chevauchement', 'passage', 'porte', 'voute'];
 /**
@@ -1054,3 +1027,18 @@ export function findFreeSpot(config, rack, key) {
   }
   return null;
 }
+
+// ---------- Ancien réglage (placé en fin de fichier : sa conversion utilise la géométrie ci-dessus) ----------
+/**
+ * Réglage de la version 0.2.0 et avant (alvéoles partout, 12 colonnes). Utilisé pour un appareil qui a déjà
+ * des fiches mais n'avait jamais enregistré de réglage : ses fiches restent ainsi à leur place.
+ */
+export const LEGACY_CONFIG = normalizeConfig({   // écrit dans l'ancien format (révision 3), converti comme tout ancien réglage
+  nom: DEFAULT_CONFIG.nom,
+  rev: 3,
+  entree: 'avant',
+  racks: {
+    G: { style: 'alveoles', cols: 12, rows: 5 }, IG: { style: 'alveoles', cols: 12, rows: 6 },
+    ID: { style: 'alveoles', cols: 12, rows: 6 }, D: { style: 'alveoles', cols: 12, rows: 5 },
+  },
+});
