@@ -4,6 +4,7 @@ import { lastLaunchedVersion, needsSnapshot, realRecordCount, DAY_MS, shouldRese
 import { BACKUP_KEY, REMINDER_KEY, VERSION_KEY, copiesInfo, exportData, loadCopiesInfo, lsGet, lsSet, setStorageProtected, takeCopy } from './backup.js';
 import { DEV, UNDO_CONFIG_KEY, config, deleteRecord, persist, records, saveRecord, setStore, store, writeConfig } from './data.js';
 import { clearDemo, seedDemo, upgradeCases } from './demo.js';
+import './layout.js';   // éditeur de la disposition (s'abonne aux boutons de son bandeau)
 import { showWelcome } from './menu.js';
 import { applyVisibility, camera, frame, hero, heroAnim, last, rebuildBottles, view } from './scene.js';
 import { selectSlot, tapSlot } from './sheet.js';

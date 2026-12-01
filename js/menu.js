@@ -1,10 +1,10 @@
 // Menu, réglages, gestion d'un casier (vider), aides (bienvenue, à boire bientôt, installation).
-import { parseId, caseIdOf, esc, caveSummary, totalBottles, qty, rackLimits, STYLES, RACK_ORDER, rackGrid, rackSize, meters, clamp, recordsIn, drinkSoon, colIndex, rackOrderFromEntrance } from './lib.js';
+import { parseId, caseIdOf, esc, caveSummary, totalBottles, qty, rackLimits, STYLES, rackGrid, rackSize, meters, clamp, recordsIn, drinkSoon, racksFromEntrance } from './lib.js';
 import { getApiKey } from './scan.js';
 import { markHand } from './autofill.js';
 import { copiesInfo, lastBackupText, storageLine, storageProtected } from './backup.js';
 import { styleOf } from './cases.js';
-import { DEV, TYPES, allBottles, colNo, config, rackName, persist, records } from './data.js';
+import { DEV, TYPES, allBottles, colIdx, colNo, config, rackName, persist, records } from './data.js';
 import { inRack, last, racks, rk } from './scene.js';
 import { groupRows, rowHtml, sortBottles } from './search.js';
 import { closeSheet, lastSlot, openSheet, refresh } from './sheet.js';
@@ -98,27 +98,27 @@ export function showConfig(focus = null) {
         <div class="btns"><button type="button" class="btn primary block" data-act="layout">Changer la disposition</button></div>
         <p class="help small">Sur la maquette : l'entrée (devant ou au fond), la place de chaque casier et celle de l'îlot, en voyant le résultat tout de suite. Les bouteilles suivent toujours leur casier.</p>
       </fieldset>
-      ${rackOrderFromEntrance(config.entree).map(block).join('')}
+      ${racksFromEntrance(config).map(block).join('')}
       <div class="btns"><button type="button" class="btn" data-act="menu">Annuler</button><button type="submit" class="btn primary">Appliquer</button></div>
     </form>`, true);
   $('cfgFocus')?.scrollIntoView({ block: 'start' });
 }
-/** Disposition enregistrée, en une phrase (« Entrée devant · 2 casiers déplacés »). */
+/** Disposition enregistrée, en une phrase (« Entrée devant · 5,2 × 6,6 m · 4 casiers »). */
 function layoutSummary() {
-  const moved = RACK_ORDER.filter((k) => rk[k].z || rk[k].x).length;
-  return `Entrée ${config.entree === 'fond' ? 'au fond' : 'devant'} · ${moved ? `${moved} casier${moved > 1 ? 's' : ''} déplacé${moved > 1 ? 's' : ''}` : 'casiers à leur place d\'origine'}`;
+  const { largeur, longueur } = config.cave, n = Object.keys(rk).length;
+  return `Entrée ${config.entree === 'fond' ? 'au fond' : 'devant'} · ${meters(largeur)} × ${meters(longueur)} · ${n} casier${n > 1 ? 's' : ''}`;
 }
-/** « Changer la disposition » : sous-menu, un réglage à la fois sur la maquette (entrée, murs, îlot). */
+/** « Changer la disposition » : sous-menu, un réglage à la fois sur la maquette (entrée, dimensions, casiers). */
 export function showLayoutMenu() {
   const row = (act, icon, title, sub) => `<button class="row" data-act="${act}"><span class="dot big" aria-hidden="true">${icon}</span>
       <span class="main"><div class="n">${title}</div><div class="s">${esc(sub)}</div></span><span class="y">›</span></button>`;
-  const moved = (ks) => ks.filter((k) => rk[k].z || rk[k].x).length;
+  const { largeur, longueur, hauteur } = config.cave, n = Object.keys(rk).length;
   openSheet('Changer la disposition', `
     <p class="help">Choisissez ce que vous voulez changer : la maquette s'affiche avec les boutons, chaque appui se voit tout de suite. « Enregistrer » garde tout, « Annuler » remet comme avant.</p>
     <div class="list">
       ${row('layout-entree', '🚪', 'L\'entrée', `Aujourd'hui : ${config.entree === 'fond' ? 'au fond' : 'devant'}`)}
-      ${row('layout-murs', '🧱', 'Les murs', `En longueur et de côté${moved(['G', 'D']) ? ' · déplacés' : ''}`)}
-      ${row('layout-ilot', '🏝️', 'L\'îlot', `Tout l'îlot ou un seul côté${moved(['IG', 'ID']) ? ' · déplacé' : ''}`)}
+      ${row('layout-dimensions', '📐', 'Les dimensions', `${meters(largeur)} × ${meters(longueur)} · ${meters(hauteur)} de haut`)}
+      ${row('layout-casiers', '🗄️', 'Les casiers', `${n} casier${n > 1 ? 's' : ''} : déplacer, tourner`)}
     </div>
     <div class="btns"><button class="btn block" data-act="config">Retour</button></div>`, true);
 }
@@ -158,8 +158,9 @@ export function pickStyle(chip) {
  */
 export async function confirmConfigChange(next) {
   const all = allBottles(), warnings = [];
-  for (const k of RACK_ORDER) {
+  for (const k of Object.keys(next.racks)) {
     const before = rk[k], after = next.racks[k], inRackNow = recordsIn(all, k);
+    if (!before) continue;   // casier ajouté : rien dedans
     if (!inRackNow.length) continue;
     if (before.style !== after.style) {
       warnings.push(`• ${rackName(k)} : passe de « ${STYLES[before.style].nom} » à « ${STYLES[after.style].nom} » alors qu'il contient ${inRackNow.length} fiche(s). Chaque fiche reste attachée à son numéro de colonne et de rangée : avec un autre rangement, ces numéros ne désignent plus les mêmes endroits, et les bouteilles risquent d'être mélangées.`);
@@ -203,7 +204,7 @@ export function stepTool(btn) {
 export async function clearPart(act) {
   const k = $('sheetBody').dataset.rack, rack = racks[k]; if (!rack) return;
   // Colonne saisie telle que l'utilisateur la compte (depuis l'entrée) → index de la colonne dans le casier
-  const colN = clamp((parseInt($('toolCol')?.value) || 1), 1, rack.cols), col = colIndex(colN, rack.cols, config.entree);
+  const colN = clamp((parseInt($('toolCol')?.value) || 1), 1, rack.cols), col = colIdx(k, colN);
   const row = clamp((parseInt($('toolRow')?.value) || 1), 1, rack.rows) - 1;
   const what = act === 'clear-col' ? { col } : act === 'clear-row' ? { row } : {};
   const label = act === 'clear-col' ? `la colonne ${colN}` : act === 'clear-row' ? `la rangée ${row + 1}` : 'tout le casier';

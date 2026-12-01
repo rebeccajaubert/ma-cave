@@ -42,3 +42,12 @@ test('findFreeSpot : entrée au fond, le mur gauche de qui entre est le mur x po
   const p = findFreeSpot({ ...base, entree: 'fond' }, { style: 'alveoles', cols: 5, rows: 3, flip: false }, 'C5');
   assert.deepEqual([p.px, p.dir], [2.2, '-x']); assert.ok(p.pz < -1.8);
 });
+import { keepInside, footprint } from '../js/lib.js';
+test('keepInside : un casier tourné qui dépasse revient dans la cave (le plus petit glissement)', () => {
+  const turned = rotateRacks(base, ['G']);                 // 3,6 m en travers, à 40 cm du mur : il dépasse à gauche
+  const f0 = footprint(turned.racks.G); assert.ok(f0.x0 < -2.6);
+  const kept = keepInside(turned, ['G']), f = footprint(kept.racks.G);
+  assert.ok(f.x0 >= -2.6 - 1e-9 && f.x1 <= 2.6 + 1e-9); assert.equal(f.x0, -2.6);   // collé au mur, sans aller plus loin
+  assert.equal(kept.racks.G.dir, turned.racks.G.dir);
+  assert.deepEqual(keepInside(base, ['G']), base);         // déjà dedans : rien ne bouge
+});

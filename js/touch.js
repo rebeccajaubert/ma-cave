@@ -1,7 +1,8 @@
 // Gestes sur la scène : tourner, faire défiler, zoomer, et trouver l'emplacement ou la bouteille touchée.
-import { parseId, caseIdOf, clamp, lastAtMost, BOTTLE_D, pileOf, slotId, RACK_ORDER } from './lib.js';
+import { parseId, caseIdOf, clamp, lastAtMost, BOTTLE_D, pileOf, slotId } from './lib.js';
 import { allBottles } from './data.js';
-import { BASE, TAN_V, adjust, bottleLocal, layoutMode, layoutPick, camera, canvas, clampView, dragSeparator, ndc, paintSeps, rackPoint, racks, raycaster, sepAt, sizesOf, tmpV, view } from './scene.js';
+import { BASE, TAN_V, adjust, bottleLocal, layoutMode, camera, canvas, clampView, dragSeparator, ndc, paintSeps, rackPoint, racks, raycaster, sepAt, sizesOf, tmpV, view } from './scene.js';
+import { layoutPick } from './layout.js';
 import { onTap } from './sheet.js';
 import { $ } from './util.js';
 
@@ -74,8 +75,8 @@ export function pick(cx, cy) {
     }
     return hit;
   }
-  const targets = []; for (const k of RACK_ORDER) { const r = racks[k]; targets.push(r.plane); if (r.body) targets.push(r.body); }
-  const labelHit = raycaster.intersectObjects(RACK_ORDER.map((k) => racks[k].label), false)[0];
+  const targets = []; for (const k of Object.keys(racks)) { const r = racks[k]; targets.push(r.plane); if (r.body) targets.push(r.body); }
+  const labelHit = raycaster.intersectObjects(Object.keys(racks).map((k) => racks[k].label), false)[0];
   const h = labelHit || raycaster.intersectObjects(targets, false)[0]; if (!h) return null;
   if (h.object.userData.rack) return { type: 'rack', key: h.object.userData.rack };
   return null;

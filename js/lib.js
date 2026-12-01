@@ -19,8 +19,6 @@ export const norm = (s) => String(s ?? '').toLowerCase().normalize('NFD').replac
  * Depuis l'éditeur de cave, les casiers sont libres : ceux-ci gardent leur clé, un nouveau casier reçoit `C5`, `C6`…
  */
 export const LEGACY_RACKS = ['G', 'IG', 'ID', 'D'];
-/** @deprecated ordre des quatre casiers d'origine ; remplacé par les clés du réglage (`Object.keys(config.racks)`). */
-export const RACK_ORDER = LEGACY_RACKS;
 /** Clé d'un casier : une majuscule puis jusqu'à 5 majuscules ou chiffres (`G`, `IG`, `C12`). */
 export const RACK_KEY_RE = /^[A-Z][A-Z0-9]{0,5}$/;
 export const RACK_NAMES = { G: 'Mur gauche', IG: 'Îlot, côté gauche', ID: 'Îlot, côté droit', D: 'Mur droit' };
@@ -768,7 +766,7 @@ const MIRROR = { G: 'D', D: 'G', IG: 'ID', ID: 'IG' };
  * @param {'G'|'IG'|'ID'|'D'} k clé du casier
  * @param {'avant'|'fond'} entree
  */
-export const mirrorRack = (k, entree) => (entree === 'fond' ? MIRROR[k] || k : k);
+const mirrorRack = (k, entree) => (entree === 'fond' ? MIRROR[k] || k : k);
 /**
  * Nom affiché d'un casier : le nom tapé par l'utilisateur, sinon, pour un casier d'origine, son nom vu depuis l'entrée
  * (gauche et droite échangées quand l'entrée est au fond). Texte brut : passer par `esc()` avant du HTML.
@@ -812,30 +810,6 @@ export function colIndex(rack, n, entree) {
 }
 /** D'où se comptent les colonnes d'un casier : depuis l'entrée (en long) ou depuis la gauche (en travers). */
 export const colOrigin = (rack) => (along(rack) ? 'entree' : 'gauche');
-/** Clés des casiers de gauche à droite pour qui entre (ordre de la barre du bas). */
-export const rackOrderFromEntrance = (entree) => ['G', 'IG', 'ID', 'D'].map((k) => mirrorRack(k, entree));
-
-/**
- * Un pas de décalage (± 10 cm) : la valeur avancée d'un pas, bornée à ± `max`, arrondie au centimètre. À la limite,
- * la valeur ne change plus (l'appelant le signale).
- * @param {number} value décalage actuel (m)
- * @param {number} step pas signé (m)
- * @param {number} max borne (m)
- */
-export const stepOffset = (value, step, max) => Math.round(clamp((Number(value) || 0) + step, -max, max) * 100) / 100 || 0;
-
-/**
- * Réglage complet après un réglage de disposition en direct : seuls l'entrée et le décalage x / z de chaque casier
- * changent ; nom, types, dimensions et séparations restent tels quels. Passe par `normalizeConfig` (bornes, et
- * décalages nuls non écrits).
- * @param {object} config réglage actuel (normalisé)
- * @param {{entree: string, x: Object<string, number>, z: Object<string, number>}} layout disposition choisie
- */
-export function layoutConfig(config, layout) {
-  const racks = {};
-  for (const k of RACK_ORDER) racks[k] = { ...config.racks[k], z: layout.z?.[k] || 0, x: layout.x?.[k] || 0 };
-  return normalizeConfig({ ...config, rev: CONFIG_REV, entree: layout.entree, racks });
-}
 
 /**
  * Hauteur du petit mur droit sous la voûte, pour que la voûte passe au-dessus de tous les casiers (10 cm de marge), où
@@ -998,6 +972,20 @@ export function rotateRacks(config, keys) {
     const cx = px0 - (c.z - pz0), cz = pz0 + (c.x - px0);   // (x, z) → (−z, x) autour du centre
     Object.assign(r, { dir, px: cm(cx + n.x * RACK_DEPTH / 2), pz: cm(cz + n.z * RACK_DEPTH / 2) });
   }
+  return out;
+}
+
+/**
+ * Fait glisser des casiers (ensemble) du moins possible pour que leurs emprises réunies tiennent entre les murs, quand
+ * elles le peuvent (après « Tourner », un long casier contre un mur dépasserait sinon toujours de la cave).
+ */
+export function keepInside(config, keys) {
+  const out = copyConfig(config), ks = keys.filter((k) => out.racks[k]); if (!ks.length) return out;
+  const fps = ks.map((k) => footprint(out.racks[k])), hx = config.cave.largeur / 2, hz = config.cave.longueur / 2;
+  const slide = (lo, hi, h) => (hi - lo > 2 * h + EPSG ? 0 : lo < -h ? -h - lo : hi > h ? h - hi : 0);
+  const dx = slide(Math.min(...fps.map((f) => f.x0)), Math.max(...fps.map((f) => f.x1)), hx);
+  const dz = slide(Math.min(...fps.map((f) => f.z0)), Math.max(...fps.map((f) => f.z1)), hz);
+  for (const k of ks) { out.racks[k].px = cm(out.racks[k].px + dx); out.racks[k].pz = cm(out.racks[k].pz + dz); }
   return out;
 }
 

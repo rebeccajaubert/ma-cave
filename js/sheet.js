@@ -1,5 +1,5 @@
 // Fiche du bas : sélection d'un emplacement, fiche d'une bouteille ou d'une case, formulaire, actions, modes « copie » et « déplacer ».
-import { slotId, parseId, caseIdOf, qty, BOTTLE_D, pileOf, moveCase, undoMoveCase, norm, esc, suggestions, findKnownWine, inheritableFields, clamp, placeLost, undoPlaceLost, realRecordCount, totalBottles, RACK_ORDER, normalizeConfig, CONFIG_REV } from './lib.js';
+import { slotId, parseId, caseIdOf, qty, BOTTLE_D, pileOf, moveCase, undoMoveCase, norm, esc, suggestions, findKnownWine, inheritableFields, clamp, placeLost, undoPlaceLost, realRecordCount, totalBottles, normalizeConfig } from './lib.js';
 import { getApiKey, cleanApiKey, setApiKey, clearApiKey } from './scan.js';
 import { checkScanKey, markHand, runScan, runVoice, showScanSettings, showVoiceZone, startVoice, stopVoice, voice } from './autofill.js';
 import { exportData, restoreCopy, showCopies } from './backup.js';
@@ -7,7 +7,8 @@ import { WINE_FIELDS, addToCase, capacityOf, isCasesRack, locText, removeBottles
 import { DEV, TYPES, allBottles, bottleAt, colNo, config, deleteRecord, rackName, persistBatch, records, saveRecord, saved, typeOf, writeConfig } from './data.js';
 import { clearDemo, seedDemo } from './demo.js';
 import { clearPart, confirmConfigChange, pickStyle, showConfig, showLayoutMenu, showInstall, showInventory, showMenu, showRackTools, showSettings, showSoon, showWelcome, stepTool } from './menu.js';
-import { BOTTLE_OUT, adjust, bottleLocal, caseLocal, clampView, dFor, dMax, focusCase, focusSlot, hideHero, highlighted, inRack, presentBottle, racks, rebuildBottles, restV, rk, selRing, setHighlight, setPicked, showRack, slotWorld, startAdjust, startLayout, view, viewW } from './scene.js';
+import { BOTTLE_OUT, adjust, bottleLocal, caseLocal, clampView, dFor, dMax, focusCase, focusSlot, hideHero, highlighted, inRack, presentBottle, racks, rebuildBottles, restV, rk, selRing, setHighlight, setPicked, showRack, slotWorld, startAdjust, view, viewW } from './scene.js';
+import { startLayout } from './layout.js';
 import { runSearch } from './search.js';
 import { pick } from './touch.js';
 import { offerUndo, offerUndoAction } from './undo.js';
@@ -376,11 +377,11 @@ $('sheetBody').addEventListener('click', async (e) => {
   else if (act === 'layout') {
     // Changements de cet écran pas encore appliqués (texte au sol, types, dimensions) : on prévient avant de les perdre
     const f = $('configForm'), changed = f && ((f.elements.nom.value.trim() || config.nom) !== config.nom
-      || RACK_ORDER.some((k) => ['style', 'cols', 'rows'].some((x) => String(f.elements[`${k}_${x}`]?.value ?? '') !== String(rk[k][x]))));
+      || Object.keys(rk).some((k) => ['style', 'cols', 'rows'].some((x) => String(f.elements[`${k}_${x}`]?.value ?? '') !== String(rk[k][x]))));
     if (changed && !await ask('Vos changements de cet écran (texte au sol, rangement des casiers) ne sont pas encore appliqués. Les abandonner pour changer la disposition ?', 'Les abandonner', 'Rester ici')) return;
     endMode(); showLayoutMenu();
   }
-  else if (act === 'layout-entree' || act === 'layout-murs' || act === 'layout-ilot') { closeSheet(); startLayout(act.slice(7)); }
+  else if (act === 'layout-entree' || act === 'layout-dimensions' || act === 'layout-casiers') { closeSheet(); startLayout(act.slice(7)); }
   else if (act === 'export') exportData();
   else if (act === 'import') $('importInput').click();
   else if (act === 'snapshots') showCopies();
@@ -448,9 +449,9 @@ $('sheetBody').addEventListener('submit', async (e) => {
   } else if (e.target.id === 'configForm') {
     const d = Object.fromEntries(new FormData(e.target).entries()), racksIn = {};
     // On garde les séparations réglées à la main (normalizeConfig les ajuste au nouveau nombre de colonnes et rangées)
-    for (const k of RACK_ORDER) racksIn[k] = { style: d[`${k}_style`], cols: d[`${k}_cols`], rows: d[`${k}_rows`], colW: rk[k].colW, rowH: rk[k].rowH, z: rk[k].z, x: rk[k].x };
+    for (const k of Object.keys(rk)) racksIn[k] = { ...rk[k], style: d[`${k}_style`], cols: d[`${k}_cols`], rows: d[`${k}_rows`] };
     // La disposition (entrée, îlot, position des casiers) se règle sur la maquette : on garde celle enregistrée
-    const next = normalizeConfig({ nom: (d.nom || '').trim(), rev: CONFIG_REV, entree: config.entree, racks: racksIn });   // rev : valeurs choisies à l'instant, aucune conversion
+    const next = normalizeConfig({ ...config, nom: (d.nom || '').trim(), racks: racksIn });   // révision actuelle : valeurs choisies à l'instant, aucune conversion
     if (!await confirmConfigChange(next)) return;
     try { writeConfig(next); } catch { return toast('Impossible d\'enregistrer le réglage sur cet appareil (stockage bloqué)'); }
     location.reload();
