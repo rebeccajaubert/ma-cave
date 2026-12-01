@@ -1,9 +1,9 @@
 // Fiche du bas : sélection d'un emplacement, fiche d'une bouteille ou d'une case, formulaire, actions, modes « copie » et « déplacer ».
-import { slotId, parseId, caseIdOf, qty, BOTTLE_D, pileOf, moveCase, undoMoveCase, norm, esc, suggestions, findKnownWine, inheritableFields, clamp, placeLost, undoPlaceLost, realRecordCount, totalBottles, RACK_ORDER, normalizeConfig, CONFIG_REV } from './lib.js';
+import { forget, forgetQuestion, memoryRows, slotId, parseId, caseIdOf, qty, BOTTLE_D, pileOf, moveCase, undoMoveCase, norm, esc, suggestions, findKnownWine, inheritableFields, clamp, placeLost, undoPlaceLost, realRecordCount, totalBottles, RACK_ORDER, normalizeConfig, CONFIG_REV } from './lib.js';
 import { getApiKey, cleanApiKey, setApiKey, clearApiKey } from './scan.js';
-import { checkScanKey, markHand, runScan, runVoice, showScanSettings, showVoiceZone, startVoice, stopVoice, voice } from './autofill.js';
+import { checkScanKey, markHand, runScan, runVoice, showCorrectionsList, showScanSettings, showVoiceZone, startVoice, stopVoice, voice } from './autofill.js';
 import { exportData, restoreCopy, showCopies } from './backup.js';
-import { correctionDraft, correctionSnapshot, learnFromSave, restoreCorrections } from './corrections.js';
+import { correctionDraft, correctionSnapshot, getMemory, learnFromSave, restoreCorrections, saveMemory } from './corrections.js';
 import { WINE_FIELDS, addToCase, capacityOf, isCasesRack, locText, removeBottles, styleOf, wineOf } from './cases.js';
 import { CONFIG_KEY, DEV, TYPES, allBottles, bottleAt, colNo, config, deleteRecord, rackName, persistBatch, records, saveRecord, saved, typeOf } from './data.js';
 import { clearDemo, seedDemo } from './demo.js';
@@ -417,6 +417,15 @@ $('sheetBody').addEventListener('click', async (e) => {
     await checkScanKey(key, { keep: key === getApiKey() });
   }
   else if (act === 'scan-clear') { if (await ask('Désactiver la lecture automatique et effacer la clé de cet appareil ?', 'Désactiver')) { clearApiKey(); showScanSettings(); } }
+  else if (act === 'corr-list') showCorrectionsList();
+  else if (act === 'corr-forget') {
+    // Ligne relue dans la mémoire actuelle : la question montre exactement ce qui sera oublié
+    const row = memoryRows(getMemory())[+e.target.closest('[data-i]')?.dataset.i];
+    if (!row) return showCorrectionsList();
+    if (!await ask(forgetQuestion(row), 'Oublier')) return;
+    if (!saveMemory(forget(getMemory(), row.champ, row.entendu))) return toast('Impossible d\'enregistrer sur cet appareil : la correction est gardée');
+    showCorrectionsList();
+  }
   else if (act === 'demo' && DEV) {
     // Exemples par-dessus de vraies fiches : sans danger pour elles (places vides seulement), mais cela mélange
     // de fausses bouteilles aux vraies dans la cave : on demande confirmation.

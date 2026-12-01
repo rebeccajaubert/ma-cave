@@ -1132,6 +1132,56 @@ export function mergeMemory(local, other) {
   return { v: 1, items: capMemory([...byKey.values()]) };
 }
 
+/**
+ * Mémoire à enregistrer après la restauration d'une sauvegarde : celle de l'appareil réunie à celle du fichier
+ * (`mergeMemory`, le fichier l'emporte). Un fichier ancien (sans `corrections`), abîmé ou à mémoire vide ne
+ * change rien : `null`, il n'y a rien à écrire (on ne réécrit pas pour rien la mémoire de l'appareil).
+ * @param {unknown} local mémoire de l'appareil
+ * @param {unknown} fileCorrections champ `corrections` du fichier de sauvegarde (peut manquer ou être n'importe quoi)
+ * @returns {{ v: 1, items: Array<object> } | null}
+ */
+export function memoryFromBackup(local, fileCorrections) {
+  if (fileCorrections == null) return null;
+  const other = readMemory(fileCorrections);
+  return other.items.length ? mergeMemory(local, other) : null;
+}
+
+// ---------- « Corrections retenues » (réglages) ----------
+
+/** Nom affiché de chaque champ corrigé, dans la liste des corrections retenues. */
+export const CORR_NAMES = { nom: 'Nom', appellation: 'Appellation', region: 'Région', cepage: 'Cépage' };
+
+/**
+ * Corrections retenues, les plus récentes d'abord (c'est souvent celle qu'on vient de faire qu'on veut oublier).
+ * À date égale, la dernière apprise d'abord : `learn` ajoute en fin de liste.
+ * @param {unknown} mem
+ * @returns {Array<{ champ: string, entendu: string, mot: string, date: number }>}
+ */
+export function memoryRows(mem) {
+  return readMemory(mem).items.map((it, i) => ({ it, i })).sort((a, b) => b.it.date - a.it.date || b.i - a.i).map((x) => x.it);
+}
+
+/**
+ * Question posée avant d'oublier une correction (texte brut : `ask` l'affiche avec `textContent`).
+ * @param {{ entendu: string, mot: string }} row
+ * @returns {string}
+ */
+export function forgetQuestion(row) {
+  return `Oublier cette correction ? L'app ne corrigera plus « ${row.entendu} » en « ${row.mot} ».`;
+}
+
+/**
+ * Liste des corrections retenues (lignes de `memoryRows`), avec un bouton « Oublier » par ligne ; `data-i` est
+ * la place dans `memoryRows`. Tous les textes passent par `esc` (ils viennent de Gemini ou d'une sauvegarde).
+ * @param {Array<{ champ: string, entendu: string, mot: string }>} rows
+ * @returns {string}
+ */
+export function corrListHtml(rows) {
+  if (!rows.length) return '<div class="empty">Aucune correction retenue pour l\'instant.</div>';
+  return rows.map((r, i) => `<div class="row corr-item"><span class="main"><div class="n">« ${esc(r.entendu)} » → « ${esc(r.mot)} »</div>
+    <div class="s">${esc(CORR_NAMES[r.champ] || r.champ)}</div></span><button class="btn danger" data-act="corr-forget" data-i="${i}">Oublier</button></div>`).join('');
+}
+
 // ---------- Correction dans la fiche (voix et photo) ----------
 // Les décisions sont ici (testées) ; js/corrections.js ne fait que charger les sources, dessiner et brancher.
 

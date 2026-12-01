@@ -239,3 +239,6 @@ body.laying #updateBar { display: none; }
 #dialogBox.three .btns .btn { width: 100%; }
 /* Sous-menu « Changer la disposition » : une grosse icône à la place de la pastille de couleur */
 .dot.big { width: auto; height: auto; border: 0; border-radius: 0; font-size: 28px; line-height: 1; }
+/* Corrections retenues (réglages) : le texte va à la ligne plutôt que d'être coupé, le bouton garde sa taille */
+.corr-item .n { white-space: normal; overflow-wrap: anywhere; }
+.corr-item .btn { flex: 0 0 auto; }

@@ -381,3 +381,53 @@ test('fillMessage : « corrigés » seulement s\'il y a une correction sûre ; s
   assert.equal(fillMessage('voix', {}), 'Fiche remplie : vérifiez les champs avant d\'enregistrer.');
   assert.equal(fillMessage('photo', {}), 'Étiquette lue : vérifiez les champs avant d\'enregistrer.');
 });
+
+// ---------- Sauvegardes et « Corrections retenues » (réglages) ----------
+import { memoryRows, memoryFromBackup, forgetQuestion, corrListHtml, CORR_NAMES } from '../js/lib.js';
+
+const mem3 = { v: 1, items: [
+  { champ: 'nom', entendu: 'talbo', mot: 'Château Talbot', date: 200 },
+  { champ: 'cepage', entendu: 'merlo', mot: 'Merlot', date: 300 },
+  { champ: 'region', entendu: 'bordo', mot: 'Bordeaux', date: 200 },
+] };
+
+test('memoryRows : les plus récentes d\'abord, à date égale la dernière apprise d\'abord', () => {
+  assert.deepEqual(memoryRows(mem3).map((r) => r.entendu), ['merlo', 'bordo', 'talbo']);
+});
+test('memoryRows : mémoire illisible → liste vide, jamais d\'erreur', () => {
+  assert.deepEqual(memoryRows('oops'), []);
+  assert.deepEqual(memoryRows(null), []);
+});
+test('CORR_NAMES : un nom lisible pour chaque champ corrigé', () => {
+  assert.deepEqual(Object.keys(CORR_NAMES).sort(), [...CORR_FIELDS].sort());
+});
+test('forgetQuestion : dit ce que l\'app ne corrigera plus', () => {
+  assert.equal(forgetQuestion({ entendu: 'talbo', mot: 'Château Talbot' }), 'Oublier cette correction ? L\'app ne corrigera plus « talbo » en « Château Talbot ».');
+});
+test('corrListHtml : une ligne par correction, textes échappés, bouton « Oublier » numéroté', () => {
+  const html = corrListHtml([{ champ: 'nom', entendu: 'x<b>', mot: 'Y & "Z"', date: 1 }, { champ: 'cepage', entendu: 'merlo', mot: 'Merlot', date: 0 }]);
+  assert.ok(!html.includes('<b>'));
+  assert.ok(html.includes('x&lt;b&gt;') && html.includes('Y &amp;'));
+  assert.ok(html.includes('data-act="corr-forget" data-i="0"') && html.includes('data-act="corr-forget" data-i="1"'));
+  assert.ok(html.includes('Nom') && html.includes('Cépage') && html.includes('Oublier'));
+});
+test('corrListHtml : liste vide → phrase courte', () => {
+  assert.match(corrListHtml([]), /Aucune correction retenue pour l'instant\./);
+  assert.ok(!corrListHtml([]).includes('corr-forget'));
+});
+test('memoryFromBackup : fichier sans corrections (ancienne sauvegarde) → rien à écrire', () => {
+  assert.equal(memoryFromBackup(mem3, undefined), null);
+  assert.equal(memoryFromBackup(mem3, null), null);
+});
+test('memoryFromBackup : corrections abîmées ou vides → rien à écrire, mémoire de l\'appareil intacte', () => {
+  assert.equal(memoryFromBackup(mem3, 'oops'), null);
+  assert.equal(memoryFromBackup(mem3, { v: 9, items: [{}] }), null);
+  assert.equal(memoryFromBackup(mem3, { v: 1, items: [] }), null);
+});
+test('memoryFromBackup : corrections du fichier ajoutées, le fichier l\'emporte à clé égale', () => {
+  const file = { v: 1, items: [{ champ: 'nom', entendu: 'Talbo', mot: 'Talbot', date: 50 }, { champ: 'appellation', entendu: 'pauyac', mot: 'Pauillac', date: 60 }] };
+  const m = memoryFromBackup(mem3, file);
+  assert.equal(m.items.length, 4);
+  assert.equal(m.items.find((it) => it.entendu === 'talbo').mot, 'Talbot');
+  assert.ok(m.items.some((it) => it.entendu === 'merlo'));
+});

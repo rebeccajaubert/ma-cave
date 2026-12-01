@@ -1,10 +1,10 @@
 // Remplir une fiche automatiquement : lecture de l'étiquette (photo), saisie à la voix, réglages de la lecture automatique.
 import { getApiKey, scanLabel, scanErrorMessage, readVoice, testApiKey, clearApiKey } from './scan.js';
-import { esc, fillMessage, mergeVoice, pickSet } from './lib.js';
+import { corrListHtml, esc, fillMessage, memoryRows, mergeVoice, pickSet } from './lib.js';
 import { bottleAt } from './data.js';
 import { draftPhoto, newScanToken, openSheet, prefillFromKnown, scanToken, setChip } from './sheet.js';
 import { $ } from './util.js';
-import { correctOut, preloadDict, showCorrections } from './corrections.js';
+import { correctOut, getMemory, preloadDict, showCorrections } from './corrections.js';
 
 const SCAN_FIELDS = ['nom', 'millesime', 'appellation', 'region', 'cepage'];
 
@@ -208,7 +208,24 @@ export function showScanSettings(msg = '') {
     <label class="field">Clé Google AI Studio<input id="scanKey" type="text" autocapitalize="none" autocorrect="off" spellcheck="false" autocomplete="off" placeholder="${has ? 'Une clé est déjà enregistrée' : 'AIza…'}"></label>
     <div class="btns"><button class="btn primary block" data-act="scan-save">Enregistrer la clé</button><button class="btn" data-act="scan-test">Tester</button>${has ? '<button class="btn danger" data-act="scan-clear">Désactiver</button>' : ''}</div>
     <p class="help"><b>À savoir :</b> la photo, ou ce que vous dites, est envoyé à Google pour être compris. Avec l'offre gratuite, Google peut réutiliser ces contenus pour améliorer ses produits : ne photographiez que des étiquettes, et ne dites que ce qui concerne la bouteille. La clé reste uniquement sur cet appareil et n'apparaît dans aucune sauvegarde.</p>
+    ${corrRow()}
     <div class="btns"><button class="btn block" data-act="settings">Retour</button></div>`, true);
+}
+/** Ligne « Corrections retenues (N) » des réglages ; rien tant que l'app n'a rien retenu (pas d'écran vide à ouvrir). */
+function corrRow() {
+  const n = memoryRows(getMemory()).length;
+  if (!n) return '';
+  return `<h3>Corrections retenues</h3>
+    <p class="help">Quand vous corrigez un nom mal compris, l'application s'en souvient pour la fois suivante.</p>
+    <div class="btns"><button class="btn block" data-act="corr-list">Corrections retenues (${n})</button></div>`;
+}
+/** Écran des corrections retenues (les plus récentes d'abord), avec « Oublier » sur chaque ligne. */
+export function showCorrectionsList() {
+  const rows = memoryRows(getMemory());
+  openSheet(`Corrections retenues (${rows.length})`, `
+    <p class="help">L'application corrige d'elle-même ces mots mal compris. Touchez « Oublier » si une correction est fausse.</p>
+    <div class="list">${corrListHtml(rows)}</div>
+    <div class="btns"><button class="btn block" data-act="scan-settings">Retour</button></div>`, true);
 }
 /** Teste la clé (saisie ou enregistrée) et affiche le résultat dans l'écran de réglages. */
 export async function checkScanKey(key, { keep }) {

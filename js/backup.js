@@ -1,5 +1,6 @@
 // Sauvegarde en fichier, restauration, copies de sécurité sur l'appareil.
-import { isValidId, realRecordCount, totalBottles, normalizeConfig, copiesToDrop, esc, DAY_MS } from './lib.js';
+import { isValidId, realRecordCount, totalBottles, normalizeConfig, copiesToDrop, esc, DAY_MS, memoryFromBackup } from './lib.js';
+import { getMemory, saveMemory } from './corrections.js';
 import { openCopies } from './db.js';
 import { CONFIG_KEY, config, persist, records, store } from './data.js';
 import { last } from './scene.js';
@@ -8,7 +9,9 @@ import { $, APP_VERSION, ask, toast } from './util.js';
 
 // ---------- Sauvegarde en fichier et restauration ----------
 export async function exportData() {
-  const data = JSON.stringify({ app: 'ma-cave', version: 2, appVersion: APP_VERSION, date: new Date().toISOString(), config, bouteilles: [...records.values()] });
+  // `corrections` : mémoire des corrections de noms, pour la retrouver sur un nouveau téléphone. Champ en plus,
+  // format inchangé (version 2) : une ancienne sauvegarde sans ce champ reste valide.
+  const data = JSON.stringify({ app: 'ma-cave', version: 2, appVersion: APP_VERSION, date: new Date().toISOString(), config, bouteilles: [...records.values()], corrections: getMemory() });
   const name = `ma-cave-${new Date().toISOString().slice(0, 10)}.json`;
   const file = new File([data], name, { type: 'application/json' });
   // Date de la dernière sauvegarde (pour le rappel) : seulement si le partage a abouti ou le fichier est parti
@@ -47,6 +50,14 @@ async function restoreData(d, what) {
     if (d.config && oldConfig !== null) lsSet(CONFIG_KEY, oldConfig);
     return;
   }
+  // Mémoire des corrections : seulement une fois les fiches remplacées, et réunie à celle de l'appareil (rien de
+  // perdu). Un fichier ancien ou abîmé ne change rien ; un échec d'écriture n'annule pas la restauration.
+  const mem = memoryFromBackup(getMemory(), d.corrections);
+  if (mem && !saveMemory(mem)) {
+    console.warn('Mémoire des corrections non restaurée (stockage bloqué)');
+    toast('Bouteilles restaurées, mais pas les corrections retenues (stockage plein ou bloqué)');
+    await new Promise((r) => setTimeout(r, 2500));   // le temps de lire le message avant le rechargement
+  }
   location.reload();
 }
 
@@ -71,7 +82,9 @@ export async function takeCopy(info, cfg, list) {
   let copies;
   try { copies = await openCopies(); } catch (e) { console.error(e); return false; }
   const date = new Date().toISOString();
-  const write = () => copies.add({ app: 'ma-cave', version: 2, ...info, date, config: cfg, bouteilles: list },
+  // La mémoire des corrections voyage avec la copie (comme dans une sauvegarde) : revenir à la copie la réunit à
+  // celle de l'appareil (restoreData). Les anciennes copies, sans ce champ, restent lisibles.
+  const write = () => copies.add({ app: 'ma-cave', version: 2, ...info, date, config: cfg, bouteilles: list, corrections: getMemory() },
     { ...info, date, n: totalBottles(list.filter((b) => !b.demo && !b.vide)) }, (ids) => copiesToDrop(ids, KEEP_COPIES));
   try { await write(); } catch (e) {
     console.error(e);
