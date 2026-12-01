@@ -761,7 +761,20 @@ const mirrorRack = (k, entree) => (entree === 'fond' ? MIRROR[k] || k : k);
  */
 export function rackLabel(config, k) {
   const nom = config.racks?.[k]?.nom;
-  return nom || RACK_NAMES[mirrorRack(k, config.entree)] || k;
+  // Un casier ajouté dont on a effacé le nom s'appelle « Casier 5 », jamais sa clé technique « C5 »
+  return nom || RACK_NAMES[mirrorRack(k, config.entree)] || (/^C(\d+)$/.test(k) ? `Casier ${k.slice(1)}` : k);
+}
+/** Rotation (radians, autour de y) du groupe 3D d'un casier : sa face, le +z local, regarde vers `dir`. */
+export const rackYaw = (dir) => ({ '+x': Math.PI / 2, '-x': -Math.PI / 2, '+z': 0, '-z': Math.PI }[dir] ?? Math.PI / 2);
+/**
+ * Abscisse (dans le repère du casier, vu de face : x positif à droite) du centre de la colonne `c`. La colonne 0 est à
+ * gauche de qui regarde la face, ou à droite quand le casier est « retourné » (`flip`).
+ * @param {{colW: number[], colX: number[], W: number}} grid grille du casier (`rackGrid`)
+ */
+export const colCenterX = (grid, flip, c) => (flip ? grid.W / 2 - grid.colX[c] - grid.colW[c] / 2 : -grid.W / 2 + grid.colX[c] + grid.colW[c] / 2);
+/** Colonne touchée à l'abscisse `x` du repère du casier (bornée à la première et à la dernière colonne). Inverse de `colCenterX`. */
+export function columnAt(grid, flip, x) {
+  return clamp(lastAtMost(grid.colX, flip ? grid.W / 2 - x : x + grid.W / 2), 0, grid.colW.length - 1);
 }
 /** Vecteur (x, z) vers lequel regarde la face d'un casier. */
 export const normalOf = (dir) => ({ '+x': { x: 1, z: 0 }, '-x': { x: -1, z: 0 }, '+z': { x: 0, z: 1 }, '-z': { x: 0, z: -1 } }[dir] || { x: 1, z: 0 });
@@ -946,6 +959,24 @@ export function rotateRacks(config, keys) {
     Object.assign(r, { dir, px: cm(cx + n.x * RACK_DEPTH / 2), pz: cm(cz + n.z * RACK_DEPTH / 2) });
   }
   return out;
+}
+
+/**
+ * Retirer un casier : permis seulement s'il ne contient aucune bouteille, y compris une fiche hors des dimensions
+ * actuelles ou une ancienne fiche « à ranger » (sans casier, ses bouteilles seraient perdues), et jamais le dernier.
+ * Ne modifie rien : renvoie le nouveau réglage, ou ce qui l'empêche. `prochain` ne change pas : la clé ne sera jamais redonnée.
+ * @param {object} config réglage actuel
+ * @param {object[]} list toutes les fiches
+ * @param {string} k clé du casier
+ * @returns {{ok: true, next: object} | {ok: false, why: 'inconnu'|'dernier'|'bouteilles', bottles: object[]}}
+ */
+export function removeRackPlan(config, list, k) {
+  if (!config.racks?.[k]) return { ok: false, why: 'inconnu', bottles: [] };
+  const bottles = recordsIn(list.filter((b) => !b.vide), k);
+  if (bottles.length) return { ok: false, why: 'bouteilles', bottles };
+  if (Object.keys(config.racks).length <= 1) return { ok: false, why: 'dernier', bottles: [] };
+  const next = copyConfig(config); delete next.racks[k];
+  return { ok: true, next };
 }
 
 /**

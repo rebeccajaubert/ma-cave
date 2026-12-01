@@ -1,5 +1,5 @@
 // Gestes sur la scène : tourner, faire défiler, zoomer, et trouver l'emplacement ou la bouteille touchée.
-import { parseId, caseIdOf, clamp, lastAtMost, BOTTLE_D, pileOf, slotId } from './lib.js';
+import { parseId, caseIdOf, clamp, columnAt, lastAtMost, BOTTLE_D, pileOf, slotId } from './lib.js';
 import { allBottles } from './data.js';
 import { BASE, TAN_V, adjust, bottleLocal, layoutMode, camera, canvas, clampView, dragSeparator, ndc, paintSeps, rackPoint, racks, raycaster, sepAt, sizesOf, tmpV, view } from './scene.js';
 import { layoutPick } from './layout.js';
@@ -62,8 +62,7 @@ export function pick(cx, cy) {
     const rack = racks[view.key], h = raycaster.intersectObject(rack.plane, false)[0]; if (!h) return null;
     const l = rack.group.worldToLocal(tmpV.copy(h.point));
     // Colonne et rangée touchées (tailles éventuellement inégales), mesurées depuis la colonne 0 (sens du casier, `flip`) et depuis le bas
-    const fromEntry = rack.flip ? rack.W / 2 - l.x : l.x + rack.W / 2, { colX, rowY } = rack.grid;
-    const c = clamp(lastAtMost(colX, fromEntry), 0, rack.cols - 1), r = clamp(lastAtMost(rowY, l.y - BASE), 0, rack.rows - 1);
+    const c = columnAt(rack.grid, rack.flip, l.x), r = clamp(lastAtMost(rack.grid.rowY, l.y - BASE), 0, rack.rows - 1);
     const hit = { type: 'slot', key: rack.key, c, r };
     if (rack.isCases) {   // la bouteille la plus proche du doigt dans cette case, s'il y en a une sous le doigt
       let best = null, bd = BOTTLE_D / 2;

@@ -63,10 +63,18 @@ $('results').addEventListener('click', (e) => {
 function buildNav(cfg) {
   const nav = $('nav');
   nav.querySelectorAll('[data-view]:not([data-view="overview"])').forEach((b) => b.remove());
-  const keys = racksFromEntrance(cfg), add = (view, text) => { const b = document.createElement('button'); b.dataset.view = view; b.textContent = text; nav.appendChild(b); };
+  // Le nom passe à la ligne après son premier mot (« Mur / gauche »), comme avant : en nœuds de texte, jamais en HTML,
+  // car un nom tapé n'est jamais interprété
+  const add = (view, text, wrap = true) => {
+    const b = document.createElement('button'); b.dataset.view = view;
+    const [first, ...rest] = text.split(' '); b.append(first);
+    if (wrap && rest.length) b.append(document.createElement('br'), rest.join(' ')); else if (rest.length) b.append(' ' + rest.join(' '));
+    nav.appendChild(b);
+  };
+  const keys = racksFromEntrance(cfg);
   // Jusqu'à 4 casiers, un bouton chacun ; au-delà, une liste (une barre qui défile de côté passerait inaperçue)
-  if (keys.length > 4) add('list', 'Casiers ▴');
-  else for (const k of keys) add(k, rackLabel(cfg, k).replace(', côté', ''));   // texte brut : un nom tapé n'est jamais interprété
+  if (keys.length > 4) add('list', 'Casiers ▴', false);
+  else for (const k of keys) add(k, rackLabel(cfg, k).replace(', côté', ''));
 }
 /** Liste des casiers (plus de quatre) : une grande ligne par casier, de gauche à droite pour qui entre. */
 function showRackList() {

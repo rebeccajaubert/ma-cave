@@ -1,7 +1,7 @@
 // Scène 3D (Three.js) : cave, casiers, bouteilles, anneaux, caméra, bouteille en gros plan, réglage des séparations, boucle d'animation. Ne dépend que des données et des outils.
 // La cave et ses casiers sont dessinés d'après `shown` : le réglage, ou sa copie de travail pendant « Changer la
 // disposition » (éditeur : js/layout.js, qui la change par setShown).
-import { rackSizes, rackLabel, vault, normalOf, BASE, RACK_DEPTH, STYLES, rackGrid, cellLayout, casePlaces, parseId, BOTTLE_D, slotId, qty, clamp, moveSeparator } from './lib.js';
+import { rackSizes, rackLabel, vault, normalOf, rackYaw, colCenterX, BASE, RACK_DEPTH, STYLES, rackGrid, cellLayout, casePlaces, parseId, BOTTLE_D, slotId, qty, clamp, moveSeparator } from './lib.js';
 import * as THREE from '../vendor/three.module.min.js';
 import { UNKNOWN_GLASS, bottleAt, colNo, config, records, saved, typeOf, writeConfig } from './data.js';
 import { $, toast } from './util.js';
@@ -16,8 +16,6 @@ export let shown = JSON.parse(JSON.stringify(config));
 // Dimensions et forme de la voûte d'après `shown` (recalculées quand un casier ou une dimension change)
 let L = shown.cave.longueur, VAULT = vault(shown);
 const entrySign = () => (shown.entree === 'fond' ? -1 : 1);   // côté de l'entrée : +1 devant (z positif), −1 au fond
-/** Rotation d'un casier selon la direction de sa face (la face d'un groupe regarde son +z local). */
-const ROT = { '+x': Math.PI / 2, '-x': -Math.PI / 2, '+z': 0, '-z': Math.PI };
 
 // ---------- Palette « plan d'architecte » ----------
 const C = { fond: 0x0f2a4d, trait: 0x9cc4ee, casier: 0xc9d6e6, arete: 0x24456f, sel: 0x0b1f3a, trouve: 0xff7a00 };
@@ -190,7 +188,7 @@ function makeLabel(text, key) {
 /** Place un casier (et son étiquette) selon la disposition dessinée ; ses bouteilles le suivent (elles sont dans son groupe). */
 function placeRack(k) {
   const r = racks[k], cfg = shown.racks[k], n = normalOf(cfg.dir);
-  r.group.position.set(cfg.px, 0, cfg.pz); r.group.rotation.y = ROT[cfg.dir] ?? 0; r.group.updateMatrixWorld(true);
+  r.group.position.set(cfg.px, 0, cfg.pz); r.group.rotation.y = rackYaw(cfg.dir); r.group.updateMatrixWorld(true);
   r.normal.set(n.x, 0, n.z);
   // Étiquette au-dessus du meuble, décalée vers la droite de qui regarde la face : deux casiers dos à dos (l'îlot)
   // n'ont pas leurs étiquettes l'une sur l'autre
@@ -283,9 +281,8 @@ function caseMat(tex) { if (!caseMatCache.has(tex)) caseMatCache.set(tex, new TH
  * être en long ou en travers, ses bouteilles le suivent.
  */
 export function caseLocal(rack, c, r) {
-  const { colW, rowH, colX, rowY } = rack.grid, w = colW[c], h = rowH[r];
-  const x0 = rack.flip ? rack.W / 2 - colX[c] - w : -rack.W / 2 + colX[c];
-  return [x0 + w / 2, BASE + rowY[r] + h / 2, w, h];
+  const { colW, rowH, rowY } = rack.grid, w = colW[c], h = rowH[r];
+  return [colCenterX(rack.grid, rack.flip, c), BASE + rowY[r] + h / 2, w, h];
 }
 /** Position d'une bouteille de case maçonnée dans son casier (selon son rang dans la pile), ou null si elle ne tient pas. */
 export function bottleLocal(rec) {

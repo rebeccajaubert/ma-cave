@@ -1,5 +1,5 @@
 // Menu, réglages, gestion d'un casier (vider), aides (bienvenue, à boire bientôt, installation).
-import { parseId, caseIdOf, esc, caveSummary, totalBottles, qty, rackLimits, STYLES, rackGrid, rackSize, meters, clamp, recordsIn, drinkSoon, racksFromEntrance, colOrigin, newRackKey, MAX_RACKS, DEFAULT_STYLE } from './lib.js';
+import { parseId, caseIdOf, esc, caveSummary, totalBottles, qty, rackLimits, STYLES, rackGrid, rackSize, meters, clamp, recordsIn, drinkSoon, racksFromEntrance, colOrigin, newRackKey, removeRackPlan, MAX_RACKS, DEFAULT_STYLE } from './lib.js';
 import { getApiKey } from './scan.js';
 import { markHand } from './autofill.js';
 import { copiesInfo, lastBackupText, storageLine, storageProtected } from './backup.js';
@@ -212,17 +212,17 @@ export function showRackBottles(k) {
  */
 export async function removeRack(k) {
   if (!rk[k]) return;
-  const inIt = recordsIn(allBottles(), k), name = rackName(k);
-  if (inIt.length) {
-    const n = totalBottles(inIt);
+  const plan = removeRackPlan(config, allBottles(), k), name = rackName(k);
+  if (!plan.ok && plan.why === 'bouteilles') {
+    const n = totalBottles(plan.bottles);
     const c = await choose(`« ${name} » contient encore ${n} bouteille${n > 1 ? 's' : ''}. Déplacez-les ou videz le casier avant de le retirer.`, { ok: 'Voir ces bouteilles', alt: 'Vider le casier', cancel: 'Retour' });
     if (c === 'ok') showRackBottles(k);
     else if (c === 'alt') { showRack(k); showRackTools(k); }
     return;
   }
-  if (Object.keys(rk).length <= 1) return toast('Il faut garder au moins un casier');
+  if (!plan.ok) return toast('Il faut garder au moins un casier');
   if (!await ask(`Retirer le casier « ${name} » ? Il est vide.`, 'Retirer')) return;
-  const next = JSON.parse(JSON.stringify(config)); delete next.racks[k];
+  const next = plan.next;
   try { sessionStorage.setItem(UNDO_CONFIG_KEY, JSON.stringify({ label: `Casier « ${name} » retiré`, previous: config })); } catch { /* sans « Annuler » */ }
   try { writeConfig(next); } catch {
     try { sessionStorage.removeItem(UNDO_CONFIG_KEY); } catch { /* idem */ }
