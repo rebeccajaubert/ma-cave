@@ -20,6 +20,7 @@ Application web installable (PWA) : pas d'App Store, pas de compte, gratuite. Le
 - **Recherche** par nom, année, appellation, région… ; les résultats s'entourent d'un anneau orange dans la cave ; en touchant un résultat, seules les bouteilles de ce vin restent entourées.
 - **Suggestions de saisie** à partir des fiches existantes.
 - **Lecture automatique** (optionnelle, voir ci-dessous) : par **photo** de l'étiquette, ou **à la voix** (« 🎤 Parler » : on décrit la bouteille naturellement, l'IA range chaque information dans la bonne case ; texte compris modifiable, dictée du clavier en secours). On vérifie toujours avant d'enregistrer.
+- **Correction des noms** : après la lecture par Gemini (photo ou voix), nom, appellation, région et cépage sont corrigés dans la fiche avant la vérification, d'après les corrections déjà faites à la main, les bouteilles de la cave, puis un dictionnaire de départ. Correction sûre : appliquée, le champ clignote, une ligne « Corrigé (j'avais compris « … ») » propose d'autres écritures et « Remettre ». Doute : ce qui a été compris reste, avec « Vouliez-vous dire ? » et « Non, garder ». Un champ tapé à la main n'est jamais touché. Voir « Correction des noms ».
 - **Sauvegarde et restauration** en fichier, **dimensions réglables**, **mode hors-ligne**.
 - **Protection des données** : copie de sécurité sur le téléphone avant chaque nouvelle version et avant chaque restauration (menu → *Réglages* → *Revenir en arrière*), rappel de sauvegarde après un mois, stockage protégé demandé à l'iPhone.
 
@@ -69,6 +70,12 @@ Il n'y a volontairement **pas de fichier `.env`** : l'app n'a pas de serveur, et
 - À la voix : l'iPhone demande l'accès au micro (souvent à chaque ouverture de l'app installée). Enregistrement d'une minute au plus. Ce que la voix remplit remplace la valeur d'un champ, sauf ce qui a été tapé à la main dans la fiche ; le prix est compris par bouteille. Le micro n'est permis que sur une page sûre (HTTPS, ou `localhost`) : pour l'essayer avant publication, utiliser le simulateur iOS sur `http://localhost:8765`.
 - Sans clé ou sans réseau, la saisie manuelle reste disponible. Le modèle utilisé est défini dans `js/scan.js` (`MODELS`) ; les modèles Gemini changent, voir la documentation Google si la lecture cesse de fonctionner.
 
+## Correction des noms
+
+La logique pure est dans `js/lib.js` (section « Correction des noms » : `normKey`, `soundKey`, `editDistance`, `buildIndex`, `matchValue`, `correctField`, fonctions de la mémoire) et l'affichage dans `js/corrections.js`. Pour chaque champ lu (nom, appellation, région, cépage), les sources passent dans cet ordre : la **mémoire des corrections** de l'utilisateur, les **bouteilles de la cave**, puis le **dictionnaire de départ** (voir plus bas). Une correction sûre est appliquée seule ; sinon l'app propose sans rien changer. Un nom connu n'est jamais remplacé par un voisin : deux noms proches (deux châteaux) sont seulement proposés, et le dictionnaire de départ ne corrige seul qu'une faute d'une lettre ou de même prononciation.
+
+**Mémoire** : quand une fiche est enregistrée avec un nom corrigé à la main (« Talbo » devient « Talbot »), l'app le retient (par cépage pour les cépages) ; enregistrer une valeur telle quelle fait oublier la correction qui la concernait. 500 corrections au plus, dans le `localStorage` de l'appareil (clé `cave-corrections`). Elle est incluse dans le fichier de sauvegarde (champ `corrections`, absent des anciennes sauvegardes, qui restent valables), **réunie** (jamais remplacée) à celle de l'appareil à la restauration, et ajoutée de même quand on revient à une copie de sécurité (qui peut donc ramener une correction oubliée depuis). Elle se consulte dans *Réglages* → *Lecture automatique* → **Corrections retenues (N)**, avec « Oublier » par ligne (après confirmation).
+
 ## Dictionnaire de départ
 
 `js/vocab.js` contient une liste de noms de vins, d'appellations, de régions et de cépages bien écrits. Il sert à corriger l'orthographe de ce que Gemini a lu (photo ou voix), même dans une cave encore vide. Il est **généré** : ne pas le modifier à la main.
@@ -114,16 +121,17 @@ Ajouter `?debug` à l'adresse expose `window.__cave` pour les tests dans le navi
 | Fichier | Rôle |
 |---|---|
 | `index.html`, `css/style.css` | Page, interface (conçue pour un public peu à l'aise avec le numérique : gros boutons, textes clairs) |
-| `js/` | Le code de l'application, en modules (carte complète en tête de `js/util.js`) : `app.js` (démarrage), `util.js` (outils, dialogues), `data.js` (réglage, fiches), `scene.js` (scène 3D), `touch.js` (gestes), `cases.js` (piles des cases), `sheet.js` (fiche du bas, formulaire), `autofill.js` (photo et voix), `search.js` (recherche), `menu.js` (menu, réglages, aides), `undo.js` (« Annuler »), `updates.js` (mises à jour), `backup.js` (sauvegardes), `demo.js` (exemples) |
+| `js/` | Le code de l'application, en modules (carte complète en tête de `js/util.js`) : `app.js` (démarrage), `util.js` (outils, dialogues), `data.js` (réglage, fiches), `scene.js` (scène 3D), `touch.js` (gestes), `cases.js` (piles des cases), `sheet.js` (fiche du bas, formulaire), `autofill.js` (photo et voix), `corrections.js` (correction des noms), `search.js` (recherche), `menu.js` (menu, réglages, aides), `undo.js` (« Annuler »), `updates.js` (mises à jour), `backup.js` (sauvegardes), `demo.js` (exemples) |
 | `js/lib.js` | Fonctions pures (échappement HTML, identifiants, dimensions, quantités, suggestions ; pile des cases maçonnées, places en quinconce, séparations ; copies de sécurité et rappel de sauvegarde) |
 | `js/db.js` | Stockage local IndexedDB (fiches, et copies de sécurité dans une base à part) |
+| `js/corrections.js` | Correction des noms : lignes sous les champs de la fiche, mémoire des corrections (`localStorage`) |
 | `js/vocab.js` | Dictionnaire de départ (généré par `scripts/build-vocab.mjs`, voir « Dictionnaire de départ ») |
 | `scripts/build-vocab.mjs` | Fabrique `js/vocab.js` à partir des sources publiques (lancé à la main) |
 | `js/scan.js` | Lecture automatique via Gemini : étiquette (photo) et description à la voix ou écrite (clé, requêtes, validation des réponses) |
 | `version.js` | Numéro de version, source unique |
 | `sw.js`, `manifest.webmanifest`, `icons/` | Mode hors-ligne et installation iPhone |
 | `vendor/` | Three.js (copie locale, licence MIT) |
-| `tests/` | Tests `node --test` |
+| `tests/` | Tests `node --test` (dont `correction.test.js` et `vocab.test.js` pour la correction des noms) |
 | `app.js`, `lib.js`, `db.js`, `scan.js`, `style.css` (racine) | Relais provisoires vers `js/` et `css/` : un téléphone encore en 1.0.0 en a besoin pour se mettre à jour. À supprimer dans une version suivante |
 | `.github/workflows/tests.yml` | Tests automatiques sur GitHub (`npm test` à chaque envoi et demande de fusion) |
 | `.github/workflows/deploy.yml` | Mise en ligne d'une version à la création de sa Release (ou d'une version précédente, à la main) |
