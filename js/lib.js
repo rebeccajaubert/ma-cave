@@ -838,44 +838,6 @@ export function layoutConfig(config, layout) {
 }
 
 /**
- * Disposition possible de côté ? Les murs ne reculent pas dans la voûte (G.x ≥ 0, D.x ≤ 0) ; au moins 60 cm de
- * passage entre un mur et le côté de l'îlot en face ; les deux côtés de l'îlot (meubles de 40 cm, dos à dos, 20 cm
- * d'écart au départ) ne se chevauchent pas. Mesures de la maquette : murs à 2,20 m du centre, faces de l'îlot à 0,50 m.
- * @param {{G: number, IG: number, ID: number, D: number}} x décalage de côté de chaque casier (m, positif = vers la droite vue de devant)
- */
-export const layoutOk = (x) => layoutProblem(x) === null;
-/**
- * Limite atteinte par une disposition de côté, pour le dire à l'utilisateur : 'voute' (un mur recule dans la voûte),
- * 'passage' (moins de 60 cm entre un mur et l'îlot), 'ilot' (les deux côtés de l'îlot se chevaucheraient), ou null.
- * @param {{G: number, IG: number, ID: number, D: number}} x
- * @returns {null|'voute'|'passage'|'ilot'}
- */
-export function layoutProblem(x) {
-  const m = layoutMargins(x), i = m.findIndex((v) => v < -1e-9);
-  return i < 0 ? null : MARGIN_KIND[i];
-}
-const MARGIN_KIND = ['voute', 'voute', 'passage', 'passage', 'ilot'];
-/**
- * Marges restantes avant chaque limite de côté (m ; négative = limite dépassée), dans l'ordre : mur gauche / mur droit
- * contre la voûte, passage à gauche / à droite (au-delà de 60 cm), écart entre les deux côtés de l'îlot.
- * @param {{G: number, IG: number, ID: number, D: number}} x
- */
-export function layoutMargins(x) {
-  const g = x.G || 0, ig = x.IG || 0, id = x.ID || 0, d = x.D || 0;
-  return [g, -d, ig - g + 1.1, d - id + 1.1, 0.2 - (ig - id)];
-}
-/**
- * Un pas de côté est-il permis ? Aucune limite ne doit être dépassée, sauf une limite déjà dépassée avant ce pas
- * (réglage ancien ou restauré) et que le pas n'aggrave pas : on peut ainsi réparer, jamais empirer.
- * @returns {null|'voute'|'passage'|'ilot'} la limite que le pas dépasserait ou aggraverait, ou null
- */
-export function stepProblem(before, after) {
-  const a = layoutMargins(before), b = layoutMargins(after);
-  const i = b.findIndex((v, j) => v < -1e-9 && v < a[j] - 1e-9);
-  return i < 0 ? null : MARGIN_KIND[i];
-}
-
-/**
  * Hauteur du petit mur droit sous la voûte, pour que la voûte passe au-dessus de tous les casiers (10 cm de marge), où
  * qu'ils soient : un casier haut rapproché d'un mur (îlot décalé) relève la voûte. Jamais moins de 30 cm.
  * @param {number} R rayon de la voûte (m)
@@ -885,4 +847,123 @@ export function straightWallHeight(R, points) {
   let h = 0.3;
   for (const { x, top } of points) h = Math.max(h, top + 0.1 - Math.sqrt(Math.max(0, R * R - x * x)));
   return h;
+}
+
+// ---------- Géométrie de la cave et limites (éditeur de cave) ----------
+// Repère : x de côté (positif vers la droite vue de devant), z le long de la cave (positif vers le devant), origine au
+// centre du sol. Un casier est décrit par le centre de sa face (`px`, `pz`) et la direction où elle regarde (`dir`) ;
+// son meuble (40 cm) est derrière la face. Toutes les fonctions renvoient des valeurs, sans rien modifier.
+
+/** Passage à garder devant chaque casier (m). */
+export const PASSAGE = 0.6;
+const VAULT_GAP = 0.1, MIN_WALL = 0.3, MIN_RISE = 0.3, DOOR_W = 1, DOOR_D = 0.6, EPSG = 1e-6, WALL_TOUCH = 0.01;
+const r6 = (v) => Math.round(v * 1e6) / 1e6 || 0;   // arrondi au micron : des emprises comparables sans bruit de calcul
+
+/**
+ * Emprise au sol d'un casier : sa longueur, centrée sur sa face, et 40 cm de profondeur derrière elle.
+ * @returns {{x0: number, x1: number, z0: number, z1: number}}
+ */
+export function footprint(r) {
+  const n = normalOf(r.dir), W = rackGrid(r).W, c = rackCenter(r);
+  const hx = n.x ? RACK_DEPTH / 2 : W / 2, hz = n.x ? W / 2 : RACK_DEPTH / 2;
+  return { x0: r6(c.x - hx), x1: r6(c.x + hx), z0: r6(c.z - hz), z1: r6(c.z + hz) };
+}
+/** Zone de passage d'un casier : 60 cm devant sa face, sur toute sa longueur. */
+export function passageZone(r) {
+  const n = normalOf(r.dir), f = footprint(r);
+  if (n.x > 0) return { ...f, x0: r6(r.px), x1: r6(r.px + PASSAGE) };
+  if (n.x < 0) return { ...f, x0: r6(r.px - PASSAGE), x1: r6(r.px) };
+  if (n.z > 0) return { ...f, z0: r6(r.pz), z1: r6(r.pz + PASSAGE) };
+  return { ...f, z0: r6(r.pz - PASSAGE), z1: r6(r.pz) };
+}
+/** Recouvrement de deux rectangles, en x et en z (négatif ou nul : ils ne se recouvrent pas). */
+const overlap = (a, b) => ({ x: Math.min(a.x1, b.x1) - Math.max(a.x0, b.x0), z: Math.min(a.z1, b.z1) - Math.max(a.z0, b.z0) });
+/** De combien un rectangle sort de la cave (0 s'il est dedans). */
+const outside = (r, hx, hz) => Math.max(0, -hx - r.x0, r.x1 - hx, -hz - r.z0, r.z1 - hz);
+const along_ = (r) => normalOf(r.dir).z === 0;
+
+/**
+ * Points à garder sous la voûte : les deux bords en x du dessus du meuble, à `t` = haut du casier + 10 cm. Pour un
+ * casier en long, un bord contre un mur latéral n'est pas compté (comme avant l'éditeur pour les casiers muraux, dont
+ * seule la face comptait).
+ */
+function vaultPoints(config, r) {
+  const a = config.cave.largeur / 2, f = footprint(r), t = BASE + rackGrid(r).H + VAULT_GAP;
+  return [f.x0, f.x1].filter((x) => !along_(r) || Math.abs(x) < a - WALL_TOUCH).map((x) => ({ x: Math.min(Math.abs(x), a), t }));
+}
+const spread = (x, a) => Math.sqrt(Math.max(0, 1 - (x / a) ** 2));   // 1 au milieu, 0 contre un mur
+/**
+ * Forme de la voûte : petit mur droit de hauteur `s`, puis demi-ellipse de demi-largeur `a` et de flèche `rise`
+ * (demi-cercle quand `rise` = `a`). `s` est la plus petite hauteur, d'au moins 30 cm et d'au moins `hauteur − a`, qui
+ * laisse 10 cm au-dessus de chaque casier ; la voûte s'aplatit au besoin, jamais sous 30 cm de flèche.
+ * @returns {{a: number, s: number, rise: number}}
+ */
+export function vault(config) {
+  const { largeur, hauteur: H } = config.cave, a = largeur / 2;
+  let s = Math.max(MIN_WALL, H - a);
+  for (const r of Object.values(config.racks)) for (const { x, t } of vaultPoints(config, r)) {
+    const f = spread(x, a);
+    s = Math.max(s, f > 1 - 1e-9 ? (t <= H ? -Infinity : Infinity) : (t - H * f) / (1 - f));
+  }
+  s = Math.min(s, H - MIN_RISE);
+  return { a, s, rise: H - s };
+}
+/** Hauteur du plafond à l'abscisse `x` (m). */
+export function ceilingAt(config, x) { const { a, s, rise } = vault(config); return s + rise * spread(Math.min(Math.abs(x), a), a); }
+
+const KINDS = ['dehors', 'chevauchement', 'passage', 'porte', 'voute'];
+/**
+ * Problèmes d'une disposition, dans l'ordre : dehors (une emprise sort de la cave), chevauchement (deux emprises se
+ * recouvrent ; se toucher est permis), passage (moins de 60 cm devant une face, sauf un coin : la zone peut buter sur
+ * au plus 40 cm, à l'un de ses bouts, contre un casier perpendiculaire), porte (un casier sur l'espace gardé devant
+ * l'entrée : 1 m de large, 60 cm de profondeur), voûte (même la voûte la plus plate ne passe pas au-dessus).
+ * `amount` mesure le dépassement (m), pour qu'un pas puisse réparer sans jamais empirer (`stepProblem`).
+ * @returns {{kind: string, keys: string[], amount: number}[]}
+ */
+export function layoutProblems(config) {
+  const keys = Object.keys(config.racks), R = config.racks, hx = config.cave.largeur / 2, hz = config.cave.longueur / 2;
+  const fp = {}, zone = {}, found = Object.fromEntries(KINDS.map((k) => [k, []]));
+  for (const k of keys) { fp[k] = footprint(R[k]); zone[k] = passageZone(R[k]); }
+  const add = (kind, ks, amount) => { if (amount > EPSG) found[kind].push({ kind, keys: [...ks].sort(), amount: r6(amount) }); };
+  for (const k of keys) add('dehors', [k], outside(fp[k], hx, hz));
+  keys.forEach((a, i) => keys.slice(i + 1).forEach((b) => { const o = overlap(fp[a], fp[b]); if (o.x > EPSG && o.z > EPSG) add('chevauchement', [a, b], Math.min(o.x, o.z)); }));
+  for (const k of keys) {
+    const n = normalOf(R[k].dir), z = zone[k], len = n.x ? [z.z0, z.z1] : [z.x0, z.x1];
+    let missing = outside(z, hx, hz);
+    for (const j of keys) {
+      if (j === k) continue;
+      const o = overlap(z, fp[j]); if (o.x <= EPSG || o.z <= EPSG) continue;
+      const i0 = n.x ? Math.max(z.z0, fp[j].z0) : Math.max(z.x0, fp[j].x0), i1 = i0 + (n.x ? o.z : o.x);
+      const perpendicular = (normalOf(R[j].dir).x === 0) === (n.x !== 0);
+      const corner = perpendicular && i1 - i0 <= RACK_DEPTH + EPSG && (i1 <= len[0] + RACK_DEPTH + EPSG || i0 >= len[1] - RACK_DEPTH - EPSG);
+      if (!corner) missing = Math.max(missing, n.x ? o.x : o.z);
+    }
+    add('passage', [k], missing);
+  }
+  const e = config.entree === 'fond' ? -1 : 1, door = { x0: -DOOR_W / 2, x1: DOOR_W / 2, z0: e > 0 ? hz - DOOR_D : -hz, z1: e > 0 ? hz : -hz + DOOR_D };
+  for (const k of keys) { const o = overlap(fp[k], door); if (o.x > EPSG && o.z > EPSG) add('porte', [k], Math.min(o.x, o.z)); }
+  const { largeur, hauteur: H } = config.cave, a = largeur / 2;
+  for (const k of keys) {
+    let worst = 0;
+    for (const { x, t } of vaultPoints(config, R[k])) worst = Math.max(worst, t - ((H - MIN_RISE) + MIN_RISE * spread(x, a)));
+    add('voute', [k], worst);
+  }
+  return KINDS.flatMap((k) => found[k]);
+}
+
+/**
+ * Un changement (pas, rotation, dimension, formulaire) est-il permis ? Refusé s'il crée un problème ou en aggrave un ;
+ * un réglage ancien ou restauré qui dépasse déjà peut être réparé, jamais empiré.
+ * @returns {{kind: string, keys: string[], amount: number}|null} le problème créé ou aggravé, ou null
+ */
+export function stepProblem(before, after) {
+  const id = (p) => `${p.kind}:${p.keys.join('+')}`, prev = new Map(layoutProblems(before).map((p) => [id(p), p.amount]));
+  return layoutProblems(after).find((p) => !prev.has(id(p)) || p.amount > prev.get(id(p)) + EPSG) || null;
+}
+
+/** Message d'un problème, qui nomme le casier (noms en texte brut : `esc()` avant du HTML). */
+export function problemText(p, config) {
+  const [a, b] = p.keys.map((k) => `« ${rackLabel(config, k)} »`);
+  return { dehors: `Le casier ${a} sortirait de la cave`, chevauchement: `${a} et ${b} se chevaucheraient`,
+    passage: `Il faut garder 60 cm de passage devant ${a}`, porte: `${a} boucherait l'entrée`, voute: `${a} toucherait la voûte` }[p.kind] || 'C\'est la limite';
 }
