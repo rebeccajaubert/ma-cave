@@ -228,3 +228,13 @@ des propositions, jamais à une correction seule).
 `npm test` vert (dont `undeclared`), vérification en local au format iPhone (voix en mode texte, photo, mémoire,
 Réglages), relecture `code-reviewer`, `CHANGELOG.md` sous `## [Non publié]`, `README.md` à jour. Ni envoi sur GitHub
 ni PR sans l'accord de l'utilisateur.
+
+## Ajustements décidés pendant la réalisation
+
+Les revues ont fait préciser quatre règles ; elles font foi sur le texte ci-dessus quand il diffère.
+
+- **Dictionnaire : correction seule à 1 lettre près seulement** (ou même son avec au moins 5 lettres). À 2 ou 3 lettres, il ne fait que proposer. Mesuré sur le vrai dictionnaire : environ 0,9 % de corrections à tort quand un vin manque au dictionnaire (2,4 % avant ce réglage).
+- **La cave passe d'abord** : un nom de la cave, seul à portée parmi les noms de la cave, est corrigé seul même si le dictionnaire a un voisin ; mais un nom plus long qui commence par les mêmes mots (« Lafite » / « Lafite Rothschild ») empêche toute correction seule.
+- **Moins de bruit** : quand le doute ne vient que du dictionnaire, seuls les voisins très proches et de même mot de tête (Château, Domaine…) sont proposés.
+- **La mémoire n'apprend que de l'utilisateur** : un choix dans les propositions, ou une valeur retapée différente de celle proposée. Une correction sûre laissée telle quelle n'apprend rien. Enregistrer une valeur telle quelle oublie les corrections qui la visent. Cépages : appris et oubliés cépage par cépage.
+- **Dictionnaire sans grands noms écrits de mémoire** : seules des listes consultées y entrent ; quelques noms justes (Pétrus, Gloria, Grillet…) manquent et ne déclenchent simplement aucune proposition.
