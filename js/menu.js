@@ -107,10 +107,12 @@ export function showConfig(focus = null) {
     </form>`, true);
   $('cfgFocus')?.scrollIntoView({ block: 'start' });
 }
-/** Disposition enregistrée, en une phrase (« Entrée devant · 5,2 × 6,6 m · 4 casiers »). */
+/** « 3,34 m » : mètres au centimètre (les dimensions de la cave se règlent au centimètre). */
+const cmM = (v) => `${(Math.round(v * 100) / 100).toLocaleString('fr-FR')} m`;
+/** Disposition enregistrée, en une phrase (« Entrée devant · 5,2 m × 6,6 m · 4 casiers »). */
 function layoutSummary() {
   const { largeur, longueur } = config.cave, n = Object.keys(rk).length;
-  return `Entrée ${config.entree === 'fond' ? 'au fond' : 'devant'} · ${meters(largeur)} × ${meters(longueur)} · ${n} casier${n > 1 ? 's' : ''}`;
+  return `Entrée ${config.entree === 'fond' ? 'au fond' : 'devant'} · ${cmM(largeur)} × ${cmM(longueur)} · ${n} casier${n > 1 ? 's' : ''}`;
 }
 /** « Changer la disposition » : sous-menu, un réglage à la fois sur la maquette (entrée, dimensions, casiers). */
 export function showLayoutMenu() {
@@ -121,7 +123,7 @@ export function showLayoutMenu() {
     <p class="help">Choisissez ce que vous voulez changer : la maquette s'affiche avec les boutons, chaque appui se voit tout de suite. « Enregistrer » garde tout, « Annuler » remet comme avant.</p>
     <div class="list">
       ${row('layout-entree', '🚪', 'L\'entrée', `Aujourd'hui : ${config.entree === 'fond' ? 'au fond' : 'devant'}`)}
-      ${row('layout-dimensions', '📐', 'Les dimensions', `${meters(largeur)} × ${meters(longueur)} · ${meters(hauteur)} de haut`)}
+      ${row('layout-dimensions', '📐', 'Les dimensions', `${cmM(largeur)} × ${cmM(longueur)} · ${cmM(hauteur)} de haut`)}
       ${row('layout-casiers', '🗄️', 'Les casiers', `${n} casier${n > 1 ? 's' : ''} : déplacer, tourner`)}
     </div>
     <div class="btns"><button class="btn block" data-act="config">Retour</button></div>`, true);
