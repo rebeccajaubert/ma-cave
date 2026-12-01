@@ -168,7 +168,18 @@ test('matchValue : deux noms de la cave proches → toujours un doute ; un « Do
   assert.equal(matchValue('Château Lafont', { cave: cave(['Château Lafon', 'Château Lafond']) }).etat, 'doute');
   assert.equal(matchValue('Château Lafont', { dict: dict(['Château Lafon', 'Château Lafond']) }).etat, 'doute');
   assert.notEqual(matchValue('Château Calbo', { cave: cave(['Domaine Calbo']) }).etat, 'sure');
-  assert.notEqual(matchValue('Château de Meursault', { cave: cave([]), dict: dict(['Château de Boursault']) }).etat, 'sure');
+  assert.notEqual(matchValue('Château de Meursault', { cave: cave(['Château Talbot', 'Château Lagrange']), dict: dict(['Château de Boursault']) }).etat, 'sure');
+});
+// R16 : la cave d'abord ne passe jamais devant un nom plus long qui commence comme ce qui a été entendu.
+test('matchValue : la cave d\'abord, sauf devant un nom tronqué possible (même du dictionnaire)', () => {
+  const m = matchValue('Château Lafite', { cave: cave(['Château Lafitte']), dict: dict(['Château Lafite Rothschild']) });
+  assert.equal(m.etat, 'doute');
+  assert.deepEqual(new Set(m.propositions), new Set(['Château Lafitte', 'Château Lafite Rothschild']));
+  // Un nom qui commence par « Talbo » sans être « Talbo … » n'est pas un nom tronqué : la cave l'emporte toujours
+  const t = matchValue('Château Talbo', { cave: cave(['Château Talbot']), dict: dict(['Château Talbot', 'Château Talbot Lamothe', 'Domaine Calbo']) });
+  assert.deepEqual([t.etat, t.valeur], ['sure', 'Château Talbot']);
+  // … mais « Château Talbo Lamothe » commence par tous les mots entendus : concurrent, donc doute
+  assert.equal(matchValue('Château Talbo', { cave: cave(['Château Talbot']), dict: dict(['Château Talbo Lamothe']) }).etat, 'doute');
 });
 // Mesuré et écarté (R13 b) : sans la cave, un voisin du dictionnaire au mot de tête différent reste un concurrent.
 // L'ignorer faisait passer les remplacements à tort de 0,93 % à 1,77 % (« Château Gaillard » → « Château Maillard »).

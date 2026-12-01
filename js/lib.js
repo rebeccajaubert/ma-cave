@@ -975,7 +975,11 @@ export function matchValue(heard, src = {}) {
   // concurrence (il n'est jamais retenu seul). Sinon, tous les candidats ensemble, comme avant : ne pas compter
   // les mots de tête contradictoires du dictionnaire comme concurrents y doublait presque les remplacements à tort
   // (mesure « un nom retiré » sur le dictionnaire : 0,93 % → 1,77 %, « Château Gaillard » → « Château Maillard »).
-  const win = winner(ranked.filter((c) => c.source === 'cave' && !c.mixed)) || winner(ranked);
+  // Exception : un nom plus long qui commence comme ce qui a été entendu (« Lafite » → « Lafite Rothschild »), même
+  // venu du dictionnaire, reste un concurrent : c'est peut-être un autre vin, nommé en abrégé. La cave d'abord ne
+  // l'emporte que sur des voisins ordinaires (à quelques lettres près).
+  const caveWin = winner(ranked.filter((c) => c.source === 'cave' && !c.mixed));
+  const win = (caveWin && !ranked.some((c) => c !== caveWin && c.prefix) ? caveWin : null) || winner(ranked);
   if (win) {
     return { entendu, valeur: shown(win), etat: 'sure', propositions: ranked.filter((c) => c !== win).slice(0, MATCH_MAX).map(shown), source: win.source };
   }
