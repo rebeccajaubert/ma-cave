@@ -1,7 +1,7 @@
 // Scène 3D (Three.js) : cave, casiers, bouteilles, anneaux, caméra, bouteille en gros plan, réglage des séparations, boucle d'animation. Ne dépend que des données et des outils.
 import { rackSizes, caveLength, rackLabel, mirrorRack, straightWallHeight, stepProblem, stepOffset, layoutConfig, RACK_Z_MAX, RACK_X_MAX, RACK_ORDER, STYLES, rackGrid, cellLayout, casePlaces, parseId, BOTTLE_D, slotId, qty, clamp, normalizeConfig, CONFIG_REV, moveSeparator } from './lib.js';
 import * as THREE from '../vendor/three.module.min.js';
-import { CONFIG_KEY, UNKNOWN_GLASS, bottleAt, colNo, config, records, saved, typeOf } from './data.js';
+import { CONFIG_KEY, UNKNOWN_GLASS, bottleAt, colNo, config, records, saved, typeOf, writeConfig } from './data.js';
 import { $, toast } from './util.js';
 
 // ---------- Géométrie de la cave (mètres, schématique) ----------
@@ -588,8 +588,7 @@ export async function endAdjust(save) {
   if (!adjust) return;
   const { k, before } = adjust;
   if (save) {
-    const next = normalizeConfig({ ...config, rev: CONFIG_REV });
-    try { localStorage.setItem(CONFIG_KEY, JSON.stringify(next)); }
+    try { writeConfig(config); }   // séparations réglées : rk (= config.racks) contient la copie de travail
     catch { toast('Impossible d\'enregistrer le réglage sur cet appareil (stockage bloqué)'); return; }   // le mode reste ouvert
   } else {
     if (before.colW) rk[k].colW = before.colW; else delete rk[k].colW;

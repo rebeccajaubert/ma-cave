@@ -1,7 +1,7 @@
 // Sauvegarde en fichier, restauration, copies de sécurité sur l'appareil.
-import { isValidId, realRecordCount, totalBottles, normalizeConfig, copiesToDrop, esc, DAY_MS } from './lib.js';
+import { isValidId, realRecordCount, totalBottles, copiesToDrop, esc, DAY_MS } from './lib.js';
 import { openCopies } from './db.js';
-import { CONFIG_KEY, config, persist, records, store } from './data.js';
+import { CONFIG_KEY, config, persist, records, store, writeConfig } from './data.js';
 import { last } from './scene.js';
 import { openSheet } from './sheet.js';
 import { $, APP_VERSION, ask, toast } from './util.js';
@@ -41,10 +41,12 @@ async function restoreData(d, what) {
   if (real && !await takeCopy({ raison: 'restauration' }, config, current)) return toast('Impossible de copier l\'état actuel : rien n\'a été remplacé');
   const oldConfig = lsGet(CONFIG_KEY);
   if (d.config) {   // réglage d'abord : s'il ne peut pas être écrit, on n'a encore rien remplacé
-    try { localStorage.setItem(CONFIG_KEY, JSON.stringify(normalizeConfig(d.config))); } catch { return toast('Impossible d\'enregistrer le réglage sur cet appareil : rien n\'a été restauré'); }
+    try { writeConfig(d.config); } catch { return toast('Impossible d\'enregistrer le réglage sur cet appareil : rien n\'a été restauré'); }
   }
   if (!await persist((st) => st.replaceAll(list))) {   // fiches non remplacées : on remet aussi l'ancien réglage
-    if (d.config && oldConfig !== null) lsSet(CONFIG_KEY, oldConfig);
+    // Fiches non remplacées : on remet le réglage d'avant. S'il n'y avait pas encore de réglage v5 (téléphone encore en
+    // v4), on retire celui que la restauration vient d'écrire : l'app relira le v4, intact.
+    if (d.config) { if (oldConfig !== null) lsSet(CONFIG_KEY, oldConfig); else try { localStorage.removeItem(CONFIG_KEY); } catch { /* stockage bloqué */ } }
     return;
   }
   location.reload();
