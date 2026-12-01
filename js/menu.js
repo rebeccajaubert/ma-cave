@@ -1,15 +1,15 @@
 // Menu, réglages, gestion d'un casier (vider), aides (bienvenue, à boire bientôt, installation).
-import { parseId, caseIdOf, esc, caveSummary, totalBottles, qty, rackLimits, STYLES, rackGrid, rackSize, meters, clamp, recordsIn, drinkSoon, racksFromEntrance } from './lib.js';
+import { parseId, caseIdOf, esc, caveSummary, totalBottles, qty, rackLimits, STYLES, rackGrid, rackSize, meters, clamp, recordsIn, drinkSoon, racksFromEntrance, colOrigin, newRackKey, MAX_RACKS, DEFAULT_STYLE } from './lib.js';
 import { getApiKey } from './scan.js';
 import { markHand } from './autofill.js';
 import { copiesInfo, lastBackupText, storageLine, storageProtected } from './backup.js';
 import { styleOf } from './cases.js';
-import { DEV, TYPES, allBottles, colIdx, colNo, config, rackName, persist, records } from './data.js';
-import { inRack, last, racks, rk } from './scene.js';
+import { DEV, TYPES, UNDO_CONFIG_KEY, allBottles, colIdx, colNo, config, rackName, persist, records, writeConfig } from './data.js';
+import { inRack, last, racks, rk, showRack } from './scene.js';
 import { groupRows, rowHtml, sortBottles } from './search.js';
 import { closeSheet, lastSlot, openSheet, refresh } from './sheet.js';
 import { offerUndo } from './undo.js';
-import { $, APP_VERSION, ask, toast } from './util.js';
+import { $, APP_VERSION, ask, choose, toast } from './util.js';
 
 // ---------- Menu ----------
 $('menuBtn').onclick = showMenu;
@@ -77,7 +77,8 @@ export function showInventory(filter = '') {
 export function showConfig(focus = null) {
   const block = (k) => {
     const r = rk[k], lim = rackLimits(r.style);
-    return `<fieldset class="rackcfg" data-rack="${k}"${focus === k ? ' id="cfgFocus"' : ''}><legend>${rackName(k)}</legend>
+    return `<fieldset class="rackcfg" data-rack="${k}"${focus === k ? ' id="cfgFocus"' : ''}><legend>${esc(rackName(k))}</legend>
+      <label>Nom du casier<input name="${k}_nom" value="${esc(r.nom || '')}" maxlength="30" placeholder="${esc(rackName(k))}"></label>
       <div class="chips">${Object.entries(STYLES).map(([sk, st]) => `<button type="button" class="chip${sk === r.style ? ' on' : ''}" data-style="${sk}">${st.nom}</button>`).join('')}</div>
       <input type="hidden" name="${k}_style" value="${r.style}">
       <p class="help small" data-aide>${esc(STYLES[r.style].aide)}</p>
@@ -87,18 +88,21 @@ export function showConfig(focus = null) {
         <label><span data-lab="rows">Rangées (max ${lim.rows})</span><input name="${k}_rows" value="${r.rows}" inputmode="numeric" pattern="[0-9]*"></label>
       </div>
       <div class="btns"><button type="button" class="btn" data-act="rack-tools" data-rack="${k}">Gérer (vider…)</button>
-        ${r.style === 'cases' ? `<button type="button" class="btn" data-act="adjust" data-rack="${k}">Ajuster les séparations</button>` : ''}</div></fieldset>`;
+        ${r.style === 'cases' ? `<button type="button" class="btn" data-act="adjust" data-rack="${k}">Ajuster les séparations</button>` : ''}</div>
+      <div class="btns"><button type="button" class="btn danger" data-act="rack-remove" data-rack="${k}">Retirer ce casier</button></div></fieldset>`;
   };
+  const full = Object.keys(rk).length >= MAX_RACKS;
   openSheet('Rangement de la cave', `
-    <p class="help">Écrivez le texte du sol et changez la disposition (entrée, place des casiers) directement sur la maquette. Puis, pour chaque casier : type de rangement, nombre de <b>colonnes</b> (en longueur, depuis l'entrée) et de <b>rangées</b> (en hauteur), appliqués avec « Appliquer ». Les bouteilles suivent toujours leur casier.</p>
+    <p class="help">Écrivez le texte du sol et changez la disposition (entrée, dimensions, place des casiers) directement sur la maquette. Puis, pour chaque casier : son nom, son type de rangement, le nombre de <b>colonnes</b> et de <b>rangées</b> (en hauteur), appliqués avec « Appliquer ». Les bouteilles suivent toujours leur casier.</p>
     <form id="configForm">
       <fieldset class="rackcfg"><legend>Disposition de la cave</legend>
         <label>Texte écrit au sol, devant l'entrée<input name="nom" value="${esc(config.nom)}" maxlength="40" placeholder="La Cave de Verdelot"></label>
         <p class="help">${esc(layoutSummary())}</p>
         <div class="btns"><button type="button" class="btn primary block" data-act="layout">Changer la disposition</button></div>
-        <p class="help small">Sur la maquette : l'entrée (devant ou au fond), la place de chaque casier et celle de l'îlot, en voyant le résultat tout de suite. Les bouteilles suivent toujours leur casier.</p>
+        <p class="help small">Sur la maquette : l'entrée (devant ou au fond), la taille de la cave, la place et le sens de chaque casier, en voyant le résultat tout de suite. Les bouteilles suivent toujours leur casier.</p>
       </fieldset>
       ${racksFromEntrance(config).map(block).join('')}
+      <div class="btns">${full ? `<p class="help">${MAX_RACKS} casiers au plus.</p>` : '<button type="button" class="btn block" data-act="rack-add">+ Ajouter un casier</button>'}</div>
       <div class="btns"><button type="button" class="btn" data-act="menu">Annuler</button><button type="submit" class="btn primary">Appliquer</button></div>
     </form>`, true);
   $('cfgFocus')?.scrollIntoView({ block: 'start' });
@@ -125,7 +129,7 @@ export function showLayoutMenu() {
 /** « Longueur ≈ 3,6 m · hauteur ≈ 1,9 m » pour un casier. */
 function sizeText(style, cols, rows, k = null) {
   // Cases maçonnées déjà réglées à la main : la taille tient compte des séparations déplacées
-  const g = k && style === 'cases' && rk[k].style === 'cases' ? rackGrid({ ...rk[k], cols, rows }) : null;
+  const g = k && style === 'cases' && rk[k]?.style === 'cases' ? rackGrid({ ...rk[k], cols, rows }) : null;
   const { length, height } = g ? { length: g.W, height: g.H } : rackSize(style, cols, rows);
   return `Longueur ≈ ${meters(length)} · hauteur ≈ ${meters(height)}`;
 }
@@ -135,7 +139,7 @@ function updateSize(box) {
   // Taille bornée aux maximums du type : c'est ce qui sera réellement appliqué.
   box.querySelector('[data-size]').textContent = sizeText(style, clamp(parseInt(v('cols')) || 0, 0, lim.cols), clamp(parseInt(v('rows')) || 0, 0, lim.rows), k);
 }
-$('sheetBody').addEventListener('input', (e) => { const box = e.target.closest('#configForm [data-rack]'); if (box) updateSize(box); });
+$('sheetBody').addEventListener('input', (e) => { const box = e.target.closest('#configForm [data-rack], #rackAddForm [data-rack]'); if (box) updateSize(box); });
 // Fiche : un champ tapé à la main n'est plus jamais remplacé par la voix (les valeurs posées par le code ne déclenchent pas « input »)
 $('sheetBody').addEventListener('input', (e) => { if (e.target.form?.id === 'form' && e.target.name) markHand(e.target.form, e.target.name); });
 /** Choix d'un type de rangement dans les réglages : met à jour l'aide et les maximums affichés. */
@@ -172,6 +176,59 @@ export async function confirmConfigChange(next) {
   return ask(`Attention, l'arrangement risque d'être mélangé :\n\n${warnings.join('\n\n')}\n\nConseil : notez ces bouteilles ou videz d'abord le casier (menu, « Rangement de la cave », bouton « Gérer » du casier).`, 'Appliquer quand même');
 }
 
+// ---------- Ajouter ou retirer un casier ----------
+/** Fiche « Ajouter un casier » : nom, type, colonnes, rangées ; « Placer sur la maquette » le pose à la première place libre. */
+export function showAddRack() {
+  const n = newRackKey(config, [...records.keys()]).slice(1), style = DEFAULT_STYLE, lim = rackLimits(style);
+  openSheet('Ajouter un casier', `
+    <p class="help">Choisissez son type de rangement et sa taille. Il sera posé à la première place libre : vous le déplacerez et le tournerez ensuite sur la maquette, puis « Enregistrer ».</p>
+    <form id="rackAddForm"><fieldset class="rackcfg" data-rack="NEW">
+      <label>Nom du casier<input name="NEW_nom" value="Casier ${n}" maxlength="30"></label>
+      <div class="chips">${Object.entries(STYLES).map(([sk, st]) => `<button type="button" class="chip${sk === style ? ' on' : ''}" data-style="${sk}">${st.nom}</button>`).join('')}</div>
+      <input type="hidden" name="NEW_style" value="${style}">
+      <p class="help small" data-aide>${esc(STYLES[style].aide)}</p>
+      <p class="size" data-size>${sizeText(style, 10, 6)}</p>
+      <div class="two">
+        <label><span data-lab="cols">Colonnes (max ${lim.cols})</span><input name="NEW_cols" value="10" inputmode="numeric" pattern="[0-9]*"></label>
+        <label><span data-lab="rows">Rangées (max ${lim.rows})</span><input name="NEW_rows" value="6" inputmode="numeric" pattern="[0-9]*"></label>
+      </div></fieldset>
+      <div class="btns"><button type="button" class="btn" data-act="config">Annuler</button><button type="submit" class="btn primary">Placer sur la maquette</button></div>
+    </form>`, true);
+}
+/** Bouteilles d'un casier (avant de le retirer) : chacune s'ouvre, avec « Déplacer ». */
+export function showRackBottles(k) {
+  const list = recordsIn(allBottles(), k).sort(sortBottles);
+  openSheet(`Bouteilles : ${rackName(k)}`, `
+    <p class="help">Touchez une bouteille pour l'ouvrir, puis « Déplacer ». Quand le casier est vide, vous pouvez le retirer (menu, « Rangement de la cave »).</p>
+    <div class="list">${list.length ? groupRows(list).map(rowHtml).join('') : '<div class="empty">Ce casier est vide.</div>'}</div>
+    <div class="btns"><button class="btn block" data-act="config">Retour</button></div>`, true);
+}
+/**
+ * Retirer un casier : refusé tant qu'il contient une bouteille (y compris hors des dimensions actuelles ou « à ranger »),
+ * avec « Voir ces bouteilles » et « Vider le casier ». Vide : confirmation, réglage écrit, rechargement, puis « Annuler »
+ * proposé (l'ancien réglage est gardé le temps de la séance).
+ */
+export async function removeRack(k) {
+  if (!rk[k]) return;
+  const inIt = recordsIn(allBottles(), k), name = rackName(k);
+  if (inIt.length) {
+    const n = totalBottles(inIt);
+    const c = await choose(`« ${name} » contient encore ${n} bouteille${n > 1 ? 's' : ''}. Déplacez-les ou videz le casier avant de le retirer.`, { ok: 'Voir ces bouteilles', alt: 'Vider le casier', cancel: 'Retour' });
+    if (c === 'ok') showRackBottles(k);
+    else if (c === 'alt') { showRack(k); showRackTools(k); }
+    return;
+  }
+  if (Object.keys(rk).length <= 1) return toast('Il faut garder au moins un casier');
+  if (!await ask(`Retirer le casier « ${name} » ? Il est vide.`, 'Retirer')) return;
+  const next = JSON.parse(JSON.stringify(config)); delete next.racks[k];
+  try { sessionStorage.setItem(UNDO_CONFIG_KEY, JSON.stringify({ label: `Casier « ${name} » retiré`, previous: config })); } catch { /* sans « Annuler » */ }
+  try { writeConfig(next); } catch {
+    try { sessionStorage.removeItem(UNDO_CONFIG_KEY); } catch { /* idem */ }
+    return toast('Impossible d\'enregistrer le réglage sur cet appareil (stockage bloqué)');
+  }
+  location.reload();
+}
+
 // ---------- Gérer un casier : vider une colonne, une rangée ou tout le casier ----------
 /** Outils d'un casier. Colonne et rangée sont pré-remplies avec le dernier emplacement touché. */
 export function showRackTools(k) {
@@ -185,7 +242,7 @@ export function showRackTools(k) {
   openSheet(`Gérer : ${rackName(k)}`, `
     <div class="loc">${esc(st.nom)} · ${rack.cols} colonnes × ${rack.rows} rangées · <b>${totalBottles(inIt)}</b> bouteille(s) dans <b>${inIt.length}</b> ${st.lieu}(s)</div>
     <h3>Vider une colonne</h3>
-    ${stepper('toolCol', colNo(k, last.c), rack.cols, 'Colonne (depuis l\'entrée)')}
+    ${stepper('toolCol', colNo(k, last.c), rack.cols, colOrigin(rk[k]) === 'gauche' ? 'Colonne (depuis la gauche)' : 'Colonne (depuis l\'entrée)')}
     <div class="btns"><button class="btn danger block" data-act="clear-col">Vider cette colonne</button></div>
     <h3>Vider une rangée</h3>
     ${stepper('toolRow', last.r + 1, rack.rows, 'Rangée (depuis le bas)')}

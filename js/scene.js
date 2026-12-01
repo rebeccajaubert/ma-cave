@@ -426,7 +426,7 @@ export function applyVisibility() {
   const ov = view.mode === 'overview', k = view.key;
   decor.visible = ov;
   for (const key of Object.keys(racks)) racks[key].group.visible = ov || key === k;
-  document.querySelectorAll('#nav button').forEach((b) => b.classList.toggle('on', b.dataset.view === (ov ? 'overview' : k)));
+  document.querySelectorAll('#nav button').forEach((b) => b.classList.toggle('on', b.dataset.view === (ov ? 'overview' : k) || (!ov && b.dataset.view === 'list')));
   document.body.classList.toggle('rack-mode', !ov);
   $('hint').textContent = ov ? 'Touchez un casier pour l\'ouvrir · glissez pour tourner la maquette'
     : racks[k]?.isCases ? 'Touchez une case pour l\'ouvrir · glissez pour faire défiler' : 'Touchez une bouteille · glissez pour faire défiler';

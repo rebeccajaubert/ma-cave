@@ -1,11 +1,11 @@
 // Recherche de bouteilles et barre du bas (choix de la vue).
-import { norm, parseId, qty, caseIdOf, esc, racksFromEntrance, rackLabel } from './lib.js';
+import { norm, parseId, qty, caseIdOf, esc, racksFromEntrance, rackLabel, STYLES } from './lib.js';
 import { stopVoice } from './autofill.js';
 import { locShort } from './cases.js';
 import { allBottles, bottleAt, config, typeOf } from './data.js';
 import { endLayout } from './layout.js';
 import { adjust, endAdjust, layoutMode, hideHero, highlighted, inRack, picked, setHighlight, setPicked, showOverview, showRack } from './scene.js';
-import { closeSheet, goTo, newScanToken } from './sheet.js';
+import { closeSheet, goTo, newScanToken, openSheet } from './sheet.js';
 import { $ } from './util.js';
 
 // ---------- Recherche ----------
@@ -63,11 +63,15 @@ $('results').addEventListener('click', (e) => {
 function buildNav(cfg) {
   const nav = $('nav');
   nav.querySelectorAll('[data-view]:not([data-view="overview"])').forEach((b) => b.remove());
-  for (const k of racksFromEntrance(cfg)) {
-    const b = document.createElement('button'); b.dataset.view = k;
-    b.textContent = rackLabel(cfg, k).replace(', côté', '');   // texte brut : un nom tapé n'est jamais interprété
-    nav.appendChild(b);
-  }
+  const keys = racksFromEntrance(cfg), add = (view, text) => { const b = document.createElement('button'); b.dataset.view = view; b.textContent = text; nav.appendChild(b); };
+  // Jusqu'à 4 casiers, un bouton chacun ; au-delà, une liste (une barre qui défile de côté passerait inaperçue)
+  if (keys.length > 4) add('list', 'Casiers ▴');
+  else for (const k of keys) add(k, rackLabel(cfg, k).replace(', côté', ''));   // texte brut : un nom tapé n'est jamais interprété
+}
+/** Liste des casiers (plus de quatre) : une grande ligne par casier, de gauche à droite pour qui entre. */
+function showRackList() {
+  openSheet('Casiers', `<div class="list">${racksFromEntrance(config).map((k) => `<button class="row" data-act="open-rack" data-rack="${k}">
+      <span class="main"><div class="n">${esc(rackLabel(config, k))}</div><div class="s">${esc((STYLES[config.racks[k].style] || STYLES.alveoles).nom)}</div></span><span class="y">›</span></button>`).join('')}</div>`, true);
 }
 buildNav(config);
 document.addEventListener('cave-racks', (e) => buildNav(e.detail));
@@ -76,5 +80,5 @@ $('nav').addEventListener('click', (e) => {
   if (adjust) endAdjust(false);   // changer de vue abandonne le réglage en cours
   if (layoutMode) endLayout(false);   // idem pour la disposition : rien n'est enregistré à moitié
   closeSheet(); $('results').hidden = true;
-  if (v === 'overview') showOverview(); else showRack(v);
+  if (v === 'overview') showOverview(); else if (v === 'list') showRackList(); else showRack(v);
 });

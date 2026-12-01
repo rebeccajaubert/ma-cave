@@ -1,5 +1,5 @@
 // Cases maçonnées : chaque case est une pile de bouteilles (ajout en haut, retrait, capacité, vider).
-import { parseId, pushToPile, newBottleId, removeFromPile, STYLES, DEFAULT_STYLE } from './lib.js';
+import { parseId, pushToPile, newBottleId, removeFromPile, STYLES, DEFAULT_STYLE, esc, colOrigin } from './lib.js';
 import { allBottles, colNo, rackName, persistBatch, records } from './data.js';
 import { inRack, racks, rk } from './scene.js';
 import { refresh } from './sheet.js';
@@ -55,7 +55,8 @@ export function locText(id) {
   const { k, c, r, u } = parseId(id), b = u && records.get(id);
   // Bouteille de case maçonnée : on dit aussi où elle est dans la pile (comptée depuis le coin en bas à droite)
   const inPile = b ? ` · <b>${(b.pile ?? 0) + 1}<sup>e</sup></b> bouteille en partant du coin en bas à droite` : '';
-  return `<b>${rackName(k)}</b> · ${styleOf(k).lieu} en colonne <b>${colNo(k, c)}</b> depuis l'entrée · rangée <b>${r + 1}</b> depuis le bas${inPile}`;
+  const from = rk[k] && colOrigin(rk[k]) === 'gauche' ? 'depuis la gauche' : 'depuis l\'entrée';   // casier en travers : depuis la gauche
+  return `<b>${esc(rackName(k))}</b> · ${styleOf(k).lieu} en colonne <b>${colNo(k, c)}</b> ${from} · rangée <b>${r + 1}</b> depuis le bas${inPile}`;
 }
 export function locShort(id) {
   const { k, c, r } = parseId(id);
