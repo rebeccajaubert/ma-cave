@@ -76,7 +76,7 @@ export function showInventory(filter = '') {
 /** Réglage du rangement : pour chaque casier, type de rangement, colonnes et rangées. */
 export function showConfig(focus = null) {
   const block = (k) => {
-    const r = rk[k], lim = rackLimits(k, r.style);
+    const r = rk[k], lim = rackLimits(r.style);
     return `<fieldset class="rackcfg" data-rack="${k}"${focus === k ? ' id="cfgFocus"' : ''}><legend>${rackName(k)}</legend>
       <div class="chips">${Object.entries(STYLES).map(([sk, st]) => `<button type="button" class="chip${sk === r.style ? ' on' : ''}" data-style="${sk}">${st.nom}</button>`).join('')}</div>
       <input type="hidden" name="${k}_style" value="${r.style}">
@@ -131,7 +131,7 @@ function sizeText(style, cols, rows, k = null) {
 }
 /** Met à jour la taille affichée d'un casier pendant le réglage. */
 function updateSize(box) {
-  const k = box.dataset.rack, v = (f) => box.querySelector(`[name="${k}_${f}"]`).value, style = v('style'), lim = rackLimits(k, style);
+  const k = box.dataset.rack, v = (f) => box.querySelector(`[name="${k}_${f}"]`).value, style = v('style'), lim = rackLimits(style);
   // Taille bornée aux maximums du type : c'est ce qui sera réellement appliqué.
   box.querySelector('[data-size]').textContent = sizeText(style, clamp(parseInt(v('cols')) || 0, 0, lim.cols), clamp(parseInt(v('rows')) || 0, 0, lim.rows), k);
 }
@@ -140,7 +140,7 @@ $('sheetBody').addEventListener('input', (e) => { const box = e.target.closest('
 $('sheetBody').addEventListener('input', (e) => { if (e.target.form?.id === 'form' && e.target.name) markHand(e.target.form, e.target.name); });
 /** Choix d'un type de rangement dans les réglages : met à jour l'aide et les maximums affichés. */
 export function pickStyle(chip) {
-  const box = chip.closest('[data-rack]'), k = box.dataset.rack, style = chip.dataset.style, lim = rackLimits(k, style);
+  const box = chip.closest('[data-rack]'), k = box.dataset.rack, style = chip.dataset.style, lim = rackLimits(style);
   box.querySelectorAll('[data-style]').forEach((c) => c.classList.toggle('on', c === chip));
   box.querySelector(`[name="${k}_style"]`).value = style;
   box.querySelector('[data-aide]').textContent = STYLES[style].aide;

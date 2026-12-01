@@ -43,7 +43,7 @@ test('moveSeparator : somme conservée et butées', () => {
 });
 
 test('normalizeConfig : colW / rowH (révision 3)', () => {
-  assert.equal(CONFIG_REV, 3); assert.equal(DEFAULT_CONFIG.rev, 3);
+  assert.equal(CONFIG_REV, 4); assert.equal(DEFAULT_CONFIG.rev, 4);   // révision 4 : éditeur de cave
   const c = normalizeConfig({ rev: 3, racks: {
     G: { style: 'cases', cols: 3, rows: 2, colW: [0.5, 0.01], rowH: [0.4, 0.3, 0.2] },
     D: { style: 'metal', cols: 36, rows: 15, colW: [0.5] },
