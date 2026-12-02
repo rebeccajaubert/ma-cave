@@ -1,4 +1,3 @@
-// Tests de la lecture d'étiquette (scan.js) avec un faux `fetch` : aucune requête réseau réelle.
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { cleanApiKey, buildRequest, parseLabelResponse, scanLabel, testApiKey, splitDataUrl, ScanError, scanErrorMessage, MODELS } from '../js/scan.js';
@@ -101,15 +100,14 @@ test('testApiKey : délai dépassé -> timeout', async () => {
 
 test('cleanApiKey : tolérant sur le format, strict sur les espaces et la longueur', () => {
   assert.equal(cleanApiKey('  AIzaSyA1234567890abcdefghijklmnopqrstu  '), 'AIzaSyA1234567890abcdefghijklmnopqrstu');
-  assert.equal(cleanApiKey('AQ.Ab8RN6Kx_y-z.1234567890abcdef'), 'AQ.Ab8RN6Kx_y-z.1234567890abcdef');   // format avec des points
-  assert.equal(cleanApiKey('"AIzaSyA1234567890abcdefghijk"'), 'AIzaSyA1234567890abcdefghijk');        // guillemets retirés
-  assert.equal(cleanApiKey('AIzaSyA12345\n67890abcdefghijk'), 'AIzaSyA1234567890abcdefghijk');       // coupée sur deux lignes
+  assert.equal(cleanApiKey('AQ.Ab8RN6Kx_y-z.1234567890abcdef'), 'AQ.Ab8RN6Kx_y-z.1234567890abcdef');
+  assert.equal(cleanApiKey('"AIzaSyA1234567890abcdefghijk"'), 'AIzaSyA1234567890abcdefghijk');
+  assert.equal(cleanApiKey('AIzaSyA12345\n67890abcdefghijk'), 'AIzaSyA1234567890abcdefghijk');
   assert.equal(cleanApiKey('trop court'), '');
   assert.equal(cleanApiKey(''), '');
   assert.equal(cleanApiKey('clé avec é accent qui est assez longue'), '');
 });
 
-// Clé Gemini sur l'appareil : nettoyée à l'enregistrement, effaçable, et jamais d'erreur si le stockage est bloqué
 import { getApiKey, setApiKey, clearApiKey } from '../js/scan.js';
 test('clé : enregistrée nettoyée, relue, effacée ; stockage bloqué -> chaîne vide', () => {
   const before = Object.getOwnPropertyDescriptor(globalThis, 'localStorage');

@@ -1,4 +1,3 @@
-// Géométrie de la cave et limites : emprises, voûte, dehors, chevauchement, passage (et coins), porte, voûte.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { normalizeConfig, footprint, passageZone, vault, layoutProblems, stepProblem, problemText } from '../js/lib.js';
@@ -11,12 +10,12 @@ test('footprint / passageZone : quatre orientations', () => {
   assert.deepEqual(passageZone(base.racks.G), { x0: -2.2, x1: -1.6, z0: -1.8, z1: 1.8 });
   const B = { style: 'alveoles', cols: 10, rows: 3, px: -1.2, pz: -2.9, dir: '+z', flip: false };
   assert.deepEqual(footprint(B), { x0: -2.2, x1: -0.2, z0: -3.3, z1: -2.9 });
-  assert.deepEqual(passageZone({ ...B, dir: '-z' }), { x0: -2.2, x1: -0.2, z0: -3.5, z1: -2.9 });   // face tournée vers le fond
+  assert.deepEqual(passageZone({ ...B, dir: '-z' }), { x0: -2.2, x1: -0.2, z0: -3.5, z1: -2.9 });
 });
 test('défaut et anciens réglages convertis : aucun problème', () => {
   assert.deepEqual(layoutProblems(base), []);
   assert.deepEqual(layoutProblems(normalizeConfig({ rev: 3, entree: 'fond', racks: { G: { style: 'cases', cols: 6, rows: 5, x: 0.3, z: 1.2 }, IG: { style: 'cases', cols: 6, rows: 5, x: 0.2 }, ID: { style: 'metal', cols: 36, rows: 15, x: 0.2 }, D: { style: 'metal', cols: 36, rows: 15, z: -2 } } })), []);
-  assert.ok(Math.abs(vault(base).s - 0.74) < 1e-9); assert.ok(Math.abs(vault(base).rise - 2.6) < 1e-9);   // demi-cercle d'aujourd'hui
+  assert.ok(Math.abs(vault(base).s - 0.74) < 1e-9); assert.ok(Math.abs(vault(base).rise - 2.6) < 1e-9);
 });
 test('chaque limite', () => {
   const kinds = (c) => layoutProblems(c).map((p) => `${p.kind}:${p.keys.join('+')}`);
@@ -27,17 +26,17 @@ test('chaque limite', () => {
   assert.ok(kinds({ ...base, cave: { ...base.cave, hauteur: 2.0 } }).includes('voute:G'));
 });
 test('coins en L : un passage peut buter sur 40 cm contre un casier perpendiculaire, à son bout seulement', () => {
-  const A = { style: 'alveoles', cols: 30, rows: 5, px: -2.2, pz: -0.3, dir: '+x', flip: false };   // z de −3,3 à 2,7
-  const B = { style: 'alveoles', cols: 10, rows: 3, px: -1.2, pz: -2.9, dir: '+z', flip: false };   // contre le mur du fond
+  const A = { style: 'alveoles', cols: 30, rows: 5, px: -2.2, pz: -0.3, dir: '+x', flip: false };
+  const B = { style: 'alveoles', cols: 10, rows: 3, px: -1.2, pz: -2.9, dir: '+z', flip: false };
   assert.deepEqual(layoutProblems({ ...base, racks: { A, B } }), []);
   assert.ok(layoutProblems({ ...base, racks: { A, B: { ...B, pz: -2.5 } } }).some((p) => p.kind === 'passage'));
 });
 test('stepProblem : refuse de créer ou d\'aggraver, permet de réparer', () => {
   const bad = { ...base, racks: { ...base.racks, IG: { ...base.racks.IG, px: 0 } } };
   assert.equal(stepProblem(base, bad).kind, 'chevauchement');
-  assert.equal(stepProblem(bad, { ...bad, racks: { ...bad.racks, IG: { ...bad.racks.IG, px: 0.1 } } }).kind, 'chevauchement');   // pire
-  assert.equal(stepProblem(bad, { ...bad, racks: { ...bad.racks, IG: { ...bad.racks.IG, px: -0.1 } } }), null);   // mieux
-  const longer = normalizeConfig({ ...base, racks: { ...base.racks, G: { ...base.racks.G, cols: 13 } } });   // 7,8 m dans 6,6 m
+  assert.equal(stepProblem(bad, { ...bad, racks: { ...bad.racks, IG: { ...bad.racks.IG, px: 0.1 } } }).kind, 'chevauchement');
+  assert.equal(stepProblem(bad, { ...bad, racks: { ...bad.racks, IG: { ...bad.racks.IG, px: -0.1 } } }), null);
+  const longer = normalizeConfig({ ...base, racks: { ...base.racks, G: { ...base.racks.G, cols: 13 } } });
   assert.equal(stepProblem(base, longer).kind, 'dehors');
 });
 test('problemText nomme le casier', () => {
@@ -52,6 +51,6 @@ test('vault : voûte aplatie quand la hauteur baisse (3,34 m → 2,9 m)', () => 
 test('ancien réglage avec un mur écarté du mur : la voûte reste un demi-cercle, sans problème', () => {
   const c = normalizeConfig({ rev: 3, racks: { G: { style: 'cases', cols: 6, rows: 5, x: 0.3 }, IG: { style: 'cases', cols: 6, rows: 5 }, ID: { style: 'metal', cols: 36, rows: 15 }, D: { style: 'metal', cols: 36, rows: 15 } } });
   const v = vault(c);
-  assert.ok(Math.abs(v.rise - 2.6) < 1e-9, `flèche ${v.rise}`);   // demi-cercle de 2,60 m, comme avant l'éditeur
+  assert.ok(Math.abs(v.rise - 2.6) < 1e-9, `flèche ${v.rise}`);
   assert.deepEqual(layoutProblems(c), []);
 });

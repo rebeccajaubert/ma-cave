@@ -142,7 +142,6 @@ Ajouter `?debug` à l'adresse expose `window.__cave` pour les tests dans le navi
 | `sw.js`, `manifest.webmanifest`, `icons/` | Mode hors-ligne et installation iPhone |
 | `vendor/` | Three.js (copie locale, licence MIT) |
 | `tests/` | Tests `node --test` : la logique pure (`tests/*.test.js`, `npm test`, dont `correction.test.js` et `vocab.test.js` pour la correction des noms) et, dans `tests/e2e/`, des scénarios dans Chrome sans écran (`npm run test:e2e`) : démarrage depuis un réglage v4, casiers tournés, éditeur de disposition, ajout / retrait de casier, sauvegarde et restauration. Ils pilotent Chrome par le protocole DevTools, sans dépendance. |
-| `app.js`, `lib.js`, `db.js`, `scan.js`, `style.css` (racine) | Relais provisoires vers `js/` et `css/` : un téléphone encore en 1.0.0 en a besoin pour se mettre à jour. À supprimer dans une version suivante |
 | `.github/workflows/tests.yml` | Tests automatiques sur GitHub (`npm test` et `npm run test:e2e` à chaque envoi et demande de fusion) |
 | `.github/workflows/deploy.yml` | Mise en ligne d'une version à la création de sa Release (ou d'une version précédente, à la main) |
 | `.claude/` | Agent de relecture de code et automatisations (voir plus bas) |

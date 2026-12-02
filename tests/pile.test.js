@@ -1,4 +1,3 @@
-// Tests de la pile des cases maçonnées : identifiants, ajout en haut, tassement au retrait, annulation, migration.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { isValidId, parseId, caseIdOf, newBottleId, pileOf, pushToPile, removeFromPile, undoRemoval, normalizePile, migrateCaseRecords, placeLost } from '../js/lib.js';
@@ -30,14 +29,14 @@ test('pile : retrait au milieu, ceux du dessus descendent', () => {
   const { put, remove } = removeFromPile(list, 'G:0:0:b');
   assert.deepEqual(remove, ['G:0:0:b']);
   assert.deepEqual(put.map((x) => [x.id, x.pile]).sort(), [['G:0:0:c', 1], ['G:0:0:d', 2]]);
-  assert.equal(list[2].pile, 2);   // copies : rien n'est modifié en place
+  assert.equal(list[2].pile, 2);
 });
 
 test('pile : annuler après un ajout remet la bouteille à son rang, sans doublon', () => {
   const list0 = [b('G:0:0:a', 0), b('G:0:0:b', 1), b('G:0:0:c', 2)];
   const removed = list0.filter((x) => x.id === 'G:0:0:b');
   const { put } = removeFromPile(list0, 'G:0:0:b');
-  let now = [list0[0], ...put, b('G:0:0:x', 2)];   // après tassement, une nouvelle bouteille X en haut
+  let now = [list0[0], ...put, b('G:0:0:x', 2)];
   const fix = undoRemoval(now, removed);
   const byId = new Map(now.map((x) => [x.id, x])); for (const f of fix) byId.set(f.id, f);
   const ranks = Object.fromEntries([...byId.values()].map((x) => [x.id, x.pile]));
@@ -49,7 +48,7 @@ test('pile : normalisation des rangs incohérents', () => {
   const fix = normalizePile(list, 'G:0:0');
   const byId = new Map(list.map((x) => [x.id, x])); for (const f of fix) byId.set(f.id, f);
   assert.deepEqual(pileOf([...byId.values()], 'G:0:0').map((x) => [x.id, x.pile]), [['G:0:0:a', 0], ['G:0:0:c', 1], ['G:0:0:b', 2], ['G:0:0:d', 3]]);
-  assert.ok(!fix.some((f) => f.id === 'G:0:0:a'));   // seules les fiches qui changent sont renvoyées
+  assert.ok(!fix.some((f) => f.id === 'G:0:0:a'));
 });
 
 test('pile : migration des anciennes fiches à quantité', () => {
@@ -69,7 +68,6 @@ test('pile : migration des anciennes fiches à quantité', () => {
   assert.deepEqual(r.remove, []);
 });
 
-// Rejoue des retraits successifs comme l'app (rang au moment de chaque retrait), puis « Annuler » de tout.
 function removeAll(list, ids) {
   let work = [...list]; const removed = [];
   for (const id of ids) {
@@ -83,15 +81,15 @@ const apply = (list, fix) => { const m = new Map(list.map((x) => [x.id, x])); fo
 
 test('pile : annuler deux retraits au même rang (bouteille du bas bue deux fois)', () => {
   const list0 = [b('G:0:0:a', 0), b('G:0:0:b', 1), b('G:0:0:c', 2)];
-  const { work, removed } = removeAll(list0, ['G:0:0:a', 'G:0:0:b']);   // a au rang 0, puis b descendu au rang 0
+  const { work, removed } = removeAll(list0, ['G:0:0:a', 'G:0:0:b']);
   const back = pileOf(apply(work, undoRemoval(work, removed)), 'G:0:0').map((x) => [x.id, x.pile]);
   assert.deepEqual(back, [['G:0:0:a', 0], ['G:0:0:b', 1], ['G:0:0:c', 2]]);
 });
 
 test('pile : annuler un retrait puis « Vider cette case »', () => {
   const list0 = [b('G:0:0:a', 0), b('G:0:0:b', 1), b('G:0:0:c', 2), b('G:0:0:d', 3)];
-  const first = removeAll(list0, ['G:0:0:c']);                                    // c au rang 2 ; d descend au rang 2
-  const second = removeAll(first.work, pileOf(first.work, 'G:0:0').map((x) => x.id).reverse());   // vider : du haut vers le bas
+  const first = removeAll(list0, ['G:0:0:c']);
+  const second = removeAll(first.work, pileOf(first.work, 'G:0:0').map((x) => x.id).reverse());
   const removed = [...first.removed, ...second.removed];
   const back = pileOf(apply(second.work, undoRemoval(second.work, removed)), 'G:0:0').map((x) => [x.id, x.pile]);
   assert.deepEqual(back, [['G:0:0:a', 0], ['G:0:0:b', 1], ['G:0:0:c', 2], ['G:0:0:d', 3]]);
@@ -113,23 +111,22 @@ test('pile : migration — case inexistante ignorée, fiche déjà « à ranger 
 
 test('pile : ranger une fiche « à ranger » en haut de la pile, le reste attend', () => {
   const list = [b('G:0:0:a', 0), b('G:0:0:b', 1)], lost = { id: 'G:0:0', nom: 'Vieux', quantite: 5, aRanger: true };
-  let r = placeLost([...list, lost], lost, 4, () => 0.5);   // 2 places libres sur 4
+  let r = placeLost([...list, lost], lost, 4, () => 0.5);
   assert.deepEqual(r.put.filter((x) => x.id !== 'G:0:0').map((x) => [x.pile, x.nom]), [[2, 'Vieux'], [3, 'Vieux']]);
   assert.deepEqual(r.put.find((x) => x.id === 'G:0:0'), { ...lost, quantite: 3 });
   assert.deepEqual(r.remove, []);
-  r = placeLost([...list, lost], lost, 33);                  // tout tient : l'ancienne fiche disparaît
+  r = placeLost([...list, lost], lost, 33);
   assert.equal(r.put.length, 5); assert.deepEqual(r.remove, ['G:0:0']);
   assert.ok(r.put.every((x) => x.quantite === undefined && x.aRanger === undefined));
-  assert.deepEqual(placeLost([...list, lost], lost, 2), { put: [], remove: [] });   // case pleine
+  assert.deepEqual(placeLost([...list, lost], lost, 2), { put: [], remove: [] });
 });
 
-// « Annuler » après « Les ranger dans cette case » : seulement si rien n'a changé depuis (sinon on écraserait des données)
 import { undoPlaceLost } from '../js/lib.js';
 const placed = (list, lost, cap) => { const r = placeLost([...list, lost], lost, cap, () => 0.5); return { r, now: apply([...list, lost], r.put).filter((x) => !r.remove.includes(x.id)) }; };
 
 test('pile : annuler le rangement d\'une fiche « à ranger » (une partie rangée, une bouteille posée dessus entre-temps)', () => {
   const list0 = [b('G:0:0:a', 0), b('G:0:0:b', 1)], lost = { id: 'G:0:0', nom: 'Vieux', quantite: 5, aRanger: true };
-  const { r, now: n0 } = placed(list0, lost, 4);   // 2 rangées, 3 encore à ranger
+  const { r, now: n0 } = placed(list0, lost, 4);
   const now = [...n0, b('G:0:0:x', 4)];
   const u = undoPlaceLost(now, lost, r);
   const added = r.put.filter((x) => x.id !== lost.id).map((x) => x.id);
@@ -150,16 +147,16 @@ test('pile : annuler un rangement complet remet l\'ancienne fiche supprimée', (
 
 test('pile : annulation refusée si une bouteille rangée ou le reste « à ranger » a changé entre-temps', () => {
   const lost = { id: 'G:2:2', nom: 'Vieux', quantite: 4, aRanger: true };
-  const { r, now } = placed([], lost, 2);   // 2 rangées, 2 encore à ranger
+  const { r, now } = placed([], lost, 2);
   const [first] = r.put.filter((x) => x.id !== lost.id);
-  // bouteille rangée modifiée (note ajoutée)
+
   assert.equal(undoPlaceLost(now.map((x) => (x.id === first.id ? { ...x, note: '17' } : x)), lost, r), null);
-  // bouteille rangée bue ou déplacée (n'est plus là)
+
   assert.equal(undoPlaceLost(now.filter((x) => x.id !== first.id), lost, r), null);
-  // reste « à ranger » modifié, ou retiré
+
   assert.equal(undoPlaceLost(now.map((x) => (x.id === lost.id ? { ...x, nom: 'Autre' } : x)), lost, r), null);
   assert.equal(undoPlaceLost(now.filter((x) => x.id !== lost.id), lost, r), null);
-  // seul le rang a changé (une bouteille du dessous a été bue) : l'annulation reste possible
+
   const shifted = now.map((x) => (x.id === first.id ? { ...x, pile: x.pile + 1 } : x));
   assert.notEqual(undoPlaceLost(shifted, lost, r), null);
 });

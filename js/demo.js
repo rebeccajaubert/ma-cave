@@ -1,10 +1,8 @@
-// Bouteilles d'exemple (mode développement seulement).
 import { slotId, pileOf, newBottleId, parseId, caseIdOf, normalizePile, realRecordCount, migrateCaseRecords } from './lib.js';
 import { capacityOf, isCasesRack, styleOf } from './cases.js';
 import { DEV, allBottles, persist, persistBatch, records } from './data.js';
 import { racks } from './scene.js';
 
-// ---------- Bouteilles d'exemple (uniquement pour tester) ----------
 const DEMO = [
   ['Château Margaux', 'Margaux', 'Bordeaux', 'rouge'], ['Château Lynch-Bages', 'Pauillac', 'Bordeaux', 'rouge'], ['Domaine Tempier', 'Bandol', 'Provence', 'rose'],
   ['Clos des Papes', 'Châteauneuf-du-Pape', 'Rhône', 'rouge'], ['Domaine Leflaive', 'Puligny-Montrachet', 'Bourgogne', 'blanc'], ['William Fèvre', 'Chablis Grand Cru', 'Bourgogne', 'blanc'],
@@ -15,7 +13,7 @@ export async function seedDemo() {
   const list = [];
   for (const k of Object.keys(racks)) {
     const st = styleOf(k);
-    if (racks[k].isCases) {   // cases maçonnées : des piles de 1 à 20 bouteilles, par séries d'un même vin
+    if (racks[k].isCases) {
       for (let c = 0; c < racks[k].cols; c++) for (let r = 0; r < racks[k].rows; r++) {
         if (Math.random() > 0.7) continue;
         const caseId = slotId(k, c, r), have = pileOf([...records.values(), ...list], caseId).length, base = newBottleId(caseId);
@@ -36,27 +34,21 @@ export async function seedDemo() {
   }
   if (await persist((st) => st.putMany(list))) for (const b of list) records.set(b.id, b);
 }
-/** Retire les bouteilles d'exemple (jamais les vraies fiches) ; renvoie les fiches retirées, pour « Annuler ». */
 export async function clearDemo() {
   const list = [...records.values()].filter((b) => b.demo), ids = new Set(list.map((b) => b.id));
-  // Une vraie bouteille posée sur des exemples descend : la pile reste sans trou (même transaction)
+
   const left = allBottles().filter((b) => !ids.has(b.id)), fixes = [];
   for (const caseId of new Set(list.filter((b) => parseId(b.id).u).map((b) => caseIdOf(b.id)))) fixes.push(...normalizePile(left, caseId));
   if (!await persistBatch(fixes, [...ids])) return [];
-  // Pour « Annuler » : comme si on les avait retirées du haut vers le bas (chaque rang reste alors valable)
+
   return list.sort((a, b) => (b.pile ?? 0) - (a.pile ?? 0));
 }
-/**
- * Passage aux cases en pile (0.4.0). Appareil de test (seulement des exemples) : exemples régénérés au nouveau
- * format. Sinon, les anciennes fiches de cases maçonnées sont converties (une fiche par bouteille) et les rangs
- * de chaque pile remis en ordre. Rien n'est perdu : ce qui ne tient pas reste « à ranger ».
- */
 export async function upgradeCases() {
-  let regenerated = true; try { regenerated = !!localStorage.getItem('cave-demo-v4'); } catch { /* stockage bloqué */ }
+  let regenerated = true; try { regenerated = !!localStorage.getItem('cave-demo-v4'); } catch { }
   const all = [...records.values()];
   if (!regenerated && all.length && !realRecordCount(all)) {
     try { localStorage.setItem('cave-demo-v4', '1'); } catch { return; }
-    if (await persistBatch([], all.map((b) => b.id)) && DEV) await seedDemo();   // exemples : en développement seulement
+    if (await persistBatch([], all.map((b) => b.id)) && DEV) await seedDemo();
     return;
   }
   const mig = migrateCaseRecords(allBottles(), isCasesRack, capacityOf);
@@ -64,7 +56,7 @@ export async function upgradeCases() {
   const fixes = [];
   for (const caseId of new Set(allBottles().filter((b) => parseId(b.id).u).map((b) => caseIdOf(b.id)))) fixes.push(...normalizePile(allBottles(), caseId));
   if (fixes.length) await persistBatch(fixes, []);
-  try { localStorage.setItem('cave-demo-v4', '1'); } catch { /* stockage bloqué */ }
+  try { localStorage.setItem('cave-demo-v4', '1'); } catch { }
 }
 
 document.addEventListener('gesturestart', (e) => e.preventDefault());
