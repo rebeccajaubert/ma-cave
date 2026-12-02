@@ -1,4 +1,3 @@
-// Tests des fonctions pures (lib.js) : `npm test`
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { esc, norm, clamp, slotId, parseId, isValidId, normalizeConfig, DEFAULT_CONFIG, CONFIG_REV, STYLES, rackLimits, recordsIn, drinkSoon, rackSize, meters, isNewerVersion, LEGACY_CONFIG, needsLegacyConfig, realRecordCount, shouldResetDemoToVerdelot, cellLayout, qty, totalBottles, suggestions, findKnownWine, inheritableFields, caveSummary } from '../js/lib.js';
@@ -23,10 +22,10 @@ test('normalizeConfig : valeurs par défaut et bornes selon le type de rangement
   assert.deepEqual(normalizeConfig(null), DEFAULT_CONFIG);
   const c = normalizeConfig({ nom: 'X', racks: { G: { style: 'caisses', cols: 999, rows: 0 }, D: { style: 'inconnu', cols: 3, rows: 2 } } });
   assert.equal(c.racks.G.style, 'caisses');
-  assert.equal(c.racks.G.cols, rackLimits('caisses').cols);               // borné : 8 m / 0,5 m = 16 caisses
-  assert.equal(c.racks.G.rows, DEFAULT_CONFIG.racks.G.rows);              // 0 invalide : valeur par défaut
-  assert.equal(c.racks.D.style, 'alveoles');                              // type inconnu : alvéoles
-  assert.deepEqual(c.racks.IG, DEFAULT_CONFIG.racks.IG);                  // casier absent : valeur par défaut
+  assert.equal(c.racks.G.cols, rackLimits('caisses').cols);
+  assert.equal(c.racks.G.rows, DEFAULT_CONFIG.racks.G.rows);
+  assert.equal(c.racks.D.style, 'alveoles');
+  assert.deepEqual(c.racks.IG, DEFAULT_CONFIG.racks.IG);
 });
 
 test('normalizeConfig : anciens formats v1 et v3', () => {
@@ -44,7 +43,7 @@ test('rackLimits : 8 m de long et 2,40 m de haut au plus, pour tous les casiers'
   assert.deepEqual(rackLimits('caisses'), { cols: 16, rows: 7 });
   assert.deepEqual(rackLimits('metal'), { cols: 88, rows: 21 });
   for (const k of Object.keys(STYLES)) assert.ok(STYLES[k].defaut >= 1 && STYLES[k].lieu, k);
-  for (const k of ['G', 'IG', 'ID', 'D']) {   // la configuration par défaut respecte les limites
+  for (const k of ['G', 'IG', 'ID', 'D']) {
     const r = DEFAULT_CONFIG.racks[k], lim = rackLimits(r.style);
     assert.ok(r.cols <= lim.cols && r.rows <= lim.rows, k);
   }
@@ -95,8 +94,8 @@ test('findKnownWine préfère le même millésime, puis la fiche la plus récent
     { nom: 'Margaux', millesime: '2010', prix: '120', ajout: 9 },
     { nom: 'Margaux', millesime: '2018', prix: '90', ajout: 1 },
   ];
-  assert.equal(findKnownWine(list, 'margaux', '2018').prix, '90');   // même millésime, même si plus ancienne
-  assert.equal(findKnownWine(list, 'margaux', '2015').prix, '120');  // aucun millésime identique : la plus récente
+  assert.equal(findKnownWine(list, 'margaux', '2018').prix, '90');
+  assert.equal(findKnownWine(list, 'margaux', '2015').prix, '120');
   assert.equal(findKnownWine(list, 'margaux').prix, '120');
 });
 
@@ -110,9 +109,9 @@ test('inheritableFields : prix et garde seulement pour le même millésime', () 
 
 test('needsLegacyConfig : ancien réglage seulement si des fiches existent sans réglage enregistré', () => {
   assert.equal(needsLegacyConfig(false, 12), true);
-  assert.equal(needsLegacyConfig(false, 0), false);    // première installation : réglage de Verdelot
-  assert.equal(needsLegacyConfig(true, 12), false);    // réglage déjà choisi : on n'y touche pas
-  assert.deepEqual(normalizeConfig(LEGACY_CONFIG), LEGACY_CONFIG);   // l'ancien réglage est valide
+  assert.equal(needsLegacyConfig(false, 0), false);
+  assert.equal(needsLegacyConfig(true, 12), false);
+  assert.deepEqual(normalizeConfig(LEGACY_CONFIG), LEGACY_CONFIG);
 });
 
 test('cellLayout : nombre de bouteilles visibles et échelle par type', () => {
@@ -138,7 +137,7 @@ test('rackSize / meters : chaque casier a sa propre taille', () => {
 
 test('isNewerVersion : compare numériquement, ignore ce qui est illisible', () => {
   assert.equal(isNewerVersion('0.3.1', '0.3.0'), true);
-  assert.equal(isNewerVersion('0.3.10', '0.3.9'), true);   // pas un tri alphabétique
+  assert.equal(isNewerVersion('0.3.10', '0.3.9'), true);
   assert.equal(isNewerVersion('1.0.0', '0.9.9'), true);
   assert.equal(isNewerVersion('0.3.0', '0.3.0'), false);
   assert.equal(isNewerVersion('0.2.9', '0.3.0'), false);
@@ -150,30 +149,29 @@ test('shouldResetDemoToVerdelot : seulement un appareil de test (exemples seuls)
   const demo = [{ id: 'G:0:0', demo: true }, { id: 'D:3:2', demo: true }];
   const real = [...demo, { id: 'IG:1:1', nom: 'Vraie bouteille' }];
   assert.equal(realRecordCount(real), 1);
-  assert.equal(shouldResetDemoToVerdelot(LEGACY_CONFIG, demo), true);     // téléphone de test bloqué en alvéoles
-  assert.equal(shouldResetDemoToVerdelot(null, demo), true);              // exemples d'une ancienne version, sans réglage
-  assert.equal(shouldResetDemoToVerdelot(LEGACY_CONFIG, real), false);    // une vraie fiche : on ne touche à rien
-  assert.equal(shouldResetDemoToVerdelot(DEFAULT_CONFIG, demo), false);   // déjà au format Verdelot
-  assert.equal(shouldResetDemoToVerdelot(LEGACY_CONFIG, []), false);      // rien à remettre en forme
-  assert.equal(shouldResetDemoToVerdelot({ ...LEGACY_CONFIG, nom: 'Autre nom' }, demo), true);   // le nom ne compte pas
+  assert.equal(shouldResetDemoToVerdelot(LEGACY_CONFIG, demo), true);
+  assert.equal(shouldResetDemoToVerdelot(null, demo), true);
+  assert.equal(shouldResetDemoToVerdelot(LEGACY_CONFIG, real), false);
+  assert.equal(shouldResetDemoToVerdelot(DEFAULT_CONFIG, demo), false);
+  assert.equal(shouldResetDemoToVerdelot(LEGACY_CONFIG, []), false);
+  assert.equal(shouldResetDemoToVerdelot({ ...LEGACY_CONFIG, nom: 'Autre nom' }, demo), true);
 });
 
 test('normalizeConfig : casiers métalliques à 15 rangées (0.3.4)', () => {
   assert.equal(DEFAULT_CONFIG.racks.ID.rows, 15);
   assert.equal(DEFAULT_CONFIG.racks.D.rows, 15);
-  // Ancien réglage d'origine (36 × 12, sans numéro de révision) : passe à 15 rangées. Les rangées se comptent
-  // depuis le bas, donc les fiches existantes ne bougent pas.
+
   const old = normalizeConfig({ nom: 'X', racks: { ...DEFAULT_CONFIG.racks, ID: { style: 'metal', cols: 36, rows: 12 }, D: { style: 'metal', cols: 36, rows: 12 } } });
   assert.equal(old.racks.ID.rows, 15);
   assert.equal(old.racks.D.rows, 15);
-  // Une valeur choisie par l'utilisateur n'est pas touchée
+
   const mine = normalizeConfig({ racks: { D: { style: 'metal', cols: 30, rows: 12 }, ID: { style: 'metal', cols: 36, rows: 10 } } });
   assert.equal(mine.racks.D.rows, 12);
   assert.equal(mine.racks.ID.rows, 10);
-  // Une fois converti (révision enregistrée), 36 × 12 redevient un choix délibéré
+
   const chosen = normalizeConfig({ ...old, racks: { ...old.racks, D: { style: 'metal', cols: 36, rows: 12 } } });
   assert.equal(chosen.racks.D.rows, 12);
-  // Et la conversion est stable
+
   assert.deepEqual(normalizeConfig(old), old);
 });
 

@@ -1,4 +1,3 @@
-// Tests du déplacement de toute une case : vers une case vide, en empilant, en échangeant ; place insuffisante ; Annuler.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { moveCase, undoMoveCase, pileOf, caseIdOf } from '../js/lib.js';
@@ -79,10 +78,10 @@ test('undoMoveCase : refusé si une des deux cases a changé depuis', () => {
   const list = [b('G:0:0:a', 0), b('G:1:0:x', 0)];
   const op = moveCase(list, 'G:0:0', 'G:1:0', 'stack', caps);
   const now = apply(list, op);
-  assert.equal(undoMoveCase([...now, b('G:1:0:new', 2)], op), null);                       // bouteille ajoutée à l'arrivée
-  assert.equal(undoMoveCase([...now, b('G:0:0:new', 0)], op), null);                       // bouteille ajoutée au départ
-  assert.equal(undoMoveCase(now.filter((x) => x.id !== 'G:1:0:a'), op), null);              // bouteille bue
-  assert.equal(undoMoveCase(now.map((x) => (x.id === 'G:1:0:a' ? { ...x, note: '18' } : x)), op), null);   // modifiée
+  assert.equal(undoMoveCase([...now, b('G:1:0:new', 2)], op), null);
+  assert.equal(undoMoveCase([...now, b('G:0:0:new', 0)], op), null);
+  assert.equal(undoMoveCase(now.filter((x) => x.id !== 'G:1:0:a'), op), null);
+  assert.equal(undoMoveCase(now.map((x) => (x.id === 'G:1:0:a' ? { ...x, note: '18' } : x)), op), null);
 });
 
 test('moveCase : empiler sur une pile à trou (anciennes données) -> rangs tous distincts, par-dessus', () => {

@@ -1,33 +1,27 @@
-// Scène 3D (Three.js) : cave, casiers, bouteilles, anneaux, caméra, bouteille en gros plan, réglage des séparations, boucle d'animation. Ne dépend que des données et des outils.
-// La cave et ses casiers sont dessinés d'après `shown` : le réglage, ou sa copie de travail pendant « Changer la
-// disposition » (éditeur : js/layout.js, qui la change par setShown).
 import { rackSizes, rackLabel, vault, normalOf, rackYaw, colCenterX, BASE, RACK_DEPTH, STYLES, rackGrid, cellLayout, casePlaces, parseId, BOTTLE_D, slotId, qty, clamp, moveSeparator } from './lib.js';
 import * as THREE from '../vendor/three.module.min.js';
 import { UNKNOWN_GLASS, bottleAt, colNo, config, records, saved, typeOf, writeConfig } from './data.js';
 import { $, toast } from './util.js';
 
-// ---------- Géométrie de la cave (mètres, schématique) ----------
-export { BASE };          // socle sous les casiers (lib.js)
-const RACK_D = RACK_DEPTH;   // profondeur d'un casier (meuble derrière sa face)
+export { BASE };
+const RACK_D = RACK_DEPTH;
 
 export const rk = rackSizes(config);
-/** Copie de travail du réglage, dessinée (égale au réglage hors de « Changer la disposition »). */
 export let shown = JSON.parse(JSON.stringify(config));
-// Dimensions et forme de la voûte d'après `shown` (recalculées quand un casier ou une dimension change)
-let L = shown.cave.longueur, VAULT = vault(shown);
-const entrySign = () => (shown.entree === 'fond' ? -1 : 1);   // côté de l'entrée : +1 devant (z positif), −1 au fond
 
-// ---------- Palette « plan d'architecte » ----------
+let L = shown.cave.longueur, VAULT = vault(shown);
+const entrySign = () => (shown.entree === 'fond' ? -1 : 1);
+
 const C = { fond: 0x0f2a4d, trait: 0x9cc4ee, casier: 0xc9d6e6, arete: 0x24456f, sel: 0x0b1f3a, trouve: 0xff7a00 };
 
-// ---------- Rendu ----------
 export const canvas = $('scene');
 const renderer = new THREE.WebGLRenderer({ canvas, antialias: true, powerPreference: 'high-performance' });
 renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 2));
 renderer.outputColorSpace = THREE.SRGBColorSpace;
 const scene = new THREE.Scene();
 scene.background = new THREE.Color(C.fond);
-export const VFOV = 38, TAN_V = Math.tan(THREE.MathUtils.degToRad(VFOV / 2));
+const VFOV = 38;
+export const TAN_V = Math.tan(THREE.MathUtils.degToRad(VFOV / 2));
 export const camera = new THREE.PerspectiveCamera(VFOV, 1, 0.1, 300);
 scene.add(camera);
 scene.add(new THREE.AmbientLight(0xffffff, 1.1));
@@ -51,29 +45,25 @@ function canvasTex(w, h, draw, repeat = false) {
   return t;
 }
 
-// Rayon de visée : ce que le doigt touche (toucher, réglage des séparations)
 export const raycaster = new THREE.Raycaster(), ndc = new THREE.Vector2();
 
-// ---------- Sol, voûte en traits, repères ----------
-const decor = new THREE.Group(); scene.add(decor);   // masqué quand on regarde un casier de face
-// Sol (visible aussi devant un casier) et voûte : reconstruits quand la cave change de longueur ou d'entrée
+const decor = new THREE.Group(); scene.add(decor);
+
 const floorGroup = new THREE.Group(), vaultGroup = new THREE.Group(); scene.add(floorGroup); decor.add(vaultGroup);
 const floorTex = canvasTex(128, 128, (g, w, h) => {
   g.fillStyle = '#163a66'; g.fillRect(0, 0, w, h);
   g.strokeStyle = 'rgba(156,196,238,.22)'; g.lineWidth = 2; g.strokeRect(0, 0, w, h);
 }, true);
 const lineMat = new THREE.LineBasicMaterial({ color: C.trait, transparent: true, opacity: 0.75 });
-/** Vide un groupe en libérant ses géométries, et ses matériaux et textures propres (pas ceux partagés). */
 function clearGroup(g) {
   for (const o of [...g.children]) {
     g.remove(o); o.geometry?.dispose();
     if (o.material && o.material !== lineMat) { if (o.material.map && o.material.map !== floorTex) o.material.map.dispose(); o.material.dispose(); }
   }
 }
-/** (Re)dessine le sol, la voûte en traits, le nom de la cave et l'entrée, pour la longueur et l'entrée actuelles. */
 function buildCave() {
   clearGroup(floorGroup); clearGroup(vaultGroup);
-  // Voûte : petit mur droit de hauteur s, puis demi-ellipse de demi-largeur a et de flèche rise (lib.js, vault)
+
   const { a: R, s: WALL_H, rise } = VAULT;
   const fg = new THREE.PlaneGeometry(2 * R, L);
   const fu = fg.attributes.uv; for (let i = 0; i < fu.count; i++) fu.setXY(i, fu.getX(i) * 2 * R / 0.5, fu.getY(i) * L / 0.5);
@@ -83,7 +73,7 @@ function buildCave() {
   for (let i = 1; i < 40; i++) { const a = Math.PI - (i / 40) * Math.PI; arc.push(new THREE.Vector3(R * Math.cos(a), WALL_H + rise * Math.sin(a), 0)); }
   arc.push(new THREE.Vector3(R, WALL_H, 0), new THREE.Vector3(R, 0, 0));
   const nArcs = Math.max(3, Math.round(L / 1.1) + 1);
-  for (let i = 0; i < nArcs; i++) {   // une géométrie par arc : chacune est libérée avec son trait
+  for (let i = 0; i < nArcs; i++) {
     const l = new THREE.Line(new THREE.BufferGeometry().setFromPoints(arc), lineMat); l.position.z = -L / 2 + (i / (nArcs - 1)) * L; vaultGroup.add(l);
   }
   const longs = [];
@@ -92,7 +82,6 @@ function buildCave() {
   longs.push(new THREE.Vector3(-R, 0, -L / 2), new THREE.Vector3(R, 0, -L / 2), new THREE.Vector3(-R, 0, L / 2), new THREE.Vector3(R, 0, L / 2));
   vaultGroup.add(new THREE.LineSegments(new THREE.BufferGeometry().setFromPoints(longs), lineMat));
 
-  // Nom de la cave et entrée, écrits au sol
   const tex = canvasTex(1024, 256, (g, w, h) => {
     g.textAlign = 'center'; g.textBaseline = 'middle'; g.fillStyle = '#dcebfb';
     let size = 96; do { g.font = `600 ${size}px -apple-system, "Helvetica Neue", sans-serif`; size -= 4; } while (g.measureText(shown.nom).width > w - 60 && size > 30);
@@ -100,16 +89,14 @@ function buildCave() {
     g.font = '500 54px -apple-system, "Helvetica Neue", sans-serif'; g.fillStyle = '#9cc4ee'; g.fillText('▼  ENTRÉE  ▼', w / 2, 200);
   });
   const t = new THREE.Mesh(new THREE.PlaneGeometry(2.6, 0.65), new THREE.MeshBasicMaterial({ map: tex, transparent: true }));
-  // Du côté de l'entrée, tourné pour se lire en entrant (demi-tour sur lui-même quand l'entrée est au fond)
+
   const e = entrySign();
   t.rotation.set(-Math.PI / 2, 0, e > 0 ? 0 : Math.PI); t.position.set(0, 0.01, e * (L / 2 - 0.5)); vaultGroup.add(t);
 }
 buildCave();
 
-// ---------- Casiers ----------
-export const racks = {};   // clé -> { group, plane, body, cols, rows, flip, W, H, discs, rings, normal, label }
+export const racks = {};
 export const tmpM = new THREE.Matrix4(), tmpC = new THREE.Color(), tmpV = new THREE.Vector3();
-/** Dessin d'un emplacement vide, par type de rangement (vu de face, depuis l'allée). */
 const CELL_DRAW = {
   alveoles(g, w, h) {
     g.fillStyle = '#eef3f9'; g.fillRect(0, 0, w, h);
@@ -119,7 +106,7 @@ const CELL_DRAW = {
     g.fillStyle = hole; g.beginPath(); g.arc(w / 2, h / 2, r, 0, 7); g.fill();
     g.strokeStyle = '#ffffff'; g.lineWidth = 3; g.beginPath(); g.arc(w / 2, h / 2, r + 2, 0.5, 2.6); g.stroke();
   },
-  metal(g, w, h) {   // casier en fil de fer : fond sombre, deux fils ondulés
+  metal(g, w, h) {
     g.fillStyle = '#d9e1ea'; g.fillRect(0, 0, w, h);
     const hole = g.createRadialGradient(w / 2, h / 2, 4, w / 2, h / 2, w * 0.48);
     hole.addColorStop(0, '#22334a'); hole.addColorStop(1, '#8798ad');
@@ -129,7 +116,7 @@ const CELL_DRAW = {
       g.beginPath(); for (let x = 0; x <= w; x += 4) g.lineTo(x, y + Math.sin((x / w) * Math.PI * 2) * h * 0.03); g.stroke();
     }
   },
-  cases(g, w, h) {   // case maçonnée : montants noirs, étagère en béton, intérieur ombré
+  cases(g, w, h) {
     const inner = g.createLinearGradient(0, 0, 0, h);
     inner.addColorStop(0, '#7f8b99'); inner.addColorStop(1, '#b9c1cb');
     g.fillStyle = inner; g.fillRect(0, 0, w, h);
@@ -137,7 +124,7 @@ const CELL_DRAW = {
     g.fillStyle = '#d8dde3'; g.fillRect(0, h * 0.9, w, h * 0.1);
     g.fillStyle = '#2a323d'; g.fillRect(0, h * 0.9, w, h * 0.015);
   },
-  caisses(g, w, h) {   // caisse en bois : cadre en planches, intérieur sombre
+  caisses(g, w, h) {
     g.fillStyle = '#b8875a'; g.fillRect(0, 0, w, h);
     g.fillStyle = '#4a3426'; g.fillRect(w * 0.06, h * 0.1, w * 0.88, h * 0.8);
     g.strokeStyle = '#8c6239'; g.lineWidth = 3; g.strokeRect(2, 2, w - 4, h - 4);
@@ -145,7 +132,6 @@ const CELL_DRAW = {
   },
 };
 const cellTexCache = {};
-/** Texture d'un emplacement à la bonne proportion (largeur × hauteur du type de rangement). */
 function cellTexture(style) {
   if (!cellTexCache[style]) {
     const st = STYLES[style], W = 256, H = Math.round(256 * st.h / st.w);
@@ -153,7 +139,7 @@ function cellTexture(style) {
   }
   return cellTexCache[style];
 }
-// Reflets : un petit « studio » lumineux que le verre reflète, pour un rendu réaliste.
+
 {
   const env = new THREE.Scene();
   env.add(new THREE.Mesh(new THREE.BoxGeometry(10, 10, 10), new THREE.MeshBasicMaterial({ color: 0x1a2a40, side: THREE.BackSide })));
@@ -165,43 +151,39 @@ function cellTexture(style) {
   const pmrem = new THREE.PMREMGenerator(renderer);
   scene.environment = pmrem.fromScene(env, 0.03).texture; pmrem.dispose();
 }
-// Chaque bouteille enregistrée est couchée dans son emplacement : on voit son culot dépasser du casier.
+
 export const BOTTLE_OUT = 0.07;
 const glassGeo = new THREE.LatheGeometry([[0.0745, -0.07], [0.0745, BOTTLE_OUT - 0.02], [0.073, BOTTLE_OUT - 0.009], [0.068, BOTTLE_OUT - 0.002], [0.06, BOTTLE_OUT],
   [0.052, BOTTLE_OUT - 0.003], [0.044, BOTTLE_OUT - 0.012], [0.03, BOTTLE_OUT - 0.03], [0.014, BOTTLE_OUT - 0.042], [0, BOTTLE_OUT - 0.046]].map(([r, y]) => new THREE.Vector2(r, y)), 36).rotateX(Math.PI / 2);
 const glassMat = new THREE.MeshStandardMaterial({ roughness: 0.1, metalness: 0, envMapIntensity: 1.5 });
 
-// Disposition des bouteilles dans un emplacement : cellLayout() dans lib.js.
 const ringGeo = new THREE.RingGeometry(0.08, 0.099, 32);
 const ringMat = new THREE.MeshBasicMaterial({ color: C.trouve, transparent: true, depthTest: false });
 const edgeMat = new THREE.LineBasicMaterial({ color: C.arete });
 function withEdges(mesh) { mesh.add(new THREE.LineSegments(new THREE.EdgesGeometry(mesh.geometry), edgeMat)); return mesh; }
 const rackLabelTex = (text) => canvasTex(512, 128, (g, w, h) => {
-  g.fillStyle = '#ffffff'; g.beginPath(); if (g.roundRect) g.roundRect(4, 14, w - 8, h - 28, 50); else g.rect(4, 14, w - 8, h - 28); g.fill();   // roundRect : Safari 16+
+  g.fillStyle = '#ffffff'; g.beginPath(); if (g.roundRect) g.roundRect(4, 14, w - 8, h - 28, 50); else g.rect(4, 14, w - 8, h - 28); g.fill();
   g.fillStyle = '#10294a'; g.textAlign = 'center'; g.textBaseline = 'middle';
-  g.font = '600 50px -apple-system, "Helvetica Neue", sans-serif'; g.fillText(text, w / 2, h / 2 + 3, w - 40);   // un long nom est resserré, jamais coupé
+  g.font = '600 50px -apple-system, "Helvetica Neue", sans-serif'; g.fillText(text, w / 2, h / 2 + 3, w - 40);
 });
 function makeLabel(text, key) {
   const s = new THREE.Sprite(new THREE.SpriteMaterial({ map: rackLabelTex(text), depthTest: false, transparent: true }));
   s.scale.set(1.5, 0.375, 1); s.renderOrder = 10; s.userData.rack = key; decor.add(s); return s;
 }
-/** Place un casier (et son étiquette) selon la disposition dessinée ; ses bouteilles le suivent (elles sont dans son groupe). */
 function placeRack(k) {
   const r = racks[k], cfg = shown.racks[k], n = normalOf(cfg.dir);
   r.group.position.set(cfg.px, 0, cfg.pz); r.group.rotation.y = rackYaw(cfg.dir); r.group.updateMatrixWorld(true);
   r.normal.set(n.x, 0, n.z);
-  // Étiquette au-dessus du meuble, décalée vers la droite de qui regarde la face : deux casiers dos à dos (l'îlot)
-  // n'ont pas leurs étiquettes l'une sur l'autre
+
   r.label.position.set(cfg.px - n.x * RACK_D / 2 + n.z * r.W * 0.22, BASE + r.H + 0.4, cfg.pz - n.z * RACK_D / 2 - n.x * r.W * 0.22);
 }
-/** Construit un casier d'après `shown` : façade, meuble, étiquette, bouteilles (sa place est posée par placeRack). */
 function makeRack(key) {
   const cfg = shown.racks[key], { cols, rows, style } = cfg, grid = rackGrid(cfg), st = STYLES[style] || STYLES.alveoles;
   const { W, H } = grid, cw = st.w, ch = st.h, flip = !!cfg.flip, layout = cellLayout(style), isCases = style === 'cases';
   const group = new THREE.Group(); scene.add(group);
   let plane;
   if (isCases) {
-    // Cases maçonnées : façade dessinée case par case (tailles inégales) ; ce plan invisible sert au toucher.
+
     plane = new THREE.Mesh(new THREE.PlaneGeometry(W, H), new THREE.MeshBasicMaterial({ transparent: true, opacity: 0, depthWrite: false }));
   } else {
     const tex = cellTexture(style).clone(); tex.needsUpdate = true; tex.repeat.set(cols, rows);
@@ -211,22 +193,17 @@ function makeRack(key) {
   const body = withEdges(new THREE.Mesh(new THREE.BoxGeometry(W + 0.06, BASE + H + 0.04, RACK_D), new THREE.MeshBasicMaterial({ color: C.casier })));
   body.position.set(0, (BASE + H + 0.04) / 2, -RACK_D / 2); body.userData.rack = key; group.add(body);
   const label = makeLabel(shortName(key), key);
-  const ringS = Math.min(cw, ch) / 0.2;   // anneaux de sélection et de recherche à la taille de l'emplacement
+  const ringS = Math.min(cw, ch) / 0.2;
   racks[key] = { key, group, plane, body, cols, rows, flip, cw, ch, W, H, layout, ringS, normal: new THREE.Vector3(), label, isCases, grid, facade: null, places: [], glass: null, rings: null };
   placeRack(key);
   buildFacade(racks[key]);
 }
-/** Places (ordre de la pile) de chaque case d'un casier en cases maçonnées : rack.places[c][r]. */
 function computePlaces(rack) {
   rack.places = rack.isCases ? rack.grid.colW.map((w) => rack.grid.rowH.map((h) => casePlaces(w, h))) : [];
 }
-/**
- * (Re)construit la façade d'un casier en cases maçonnées (cases et séparations) et les pastilles des bouteilles.
- * Appelée à la création et après chaque déplacement d'une séparation (la taille totale ne change pas).
- */
 function buildFacade(rack) {
   const { group, cols, rows, layout } = rack;
-  // Ne libérer que ce qui appartient à ce casier : les géométries de bouteille et d'anneau sont partagées
+
   if (rack.facade) { group.remove(rack.facade); rack.facade.traverse((o) => o.geometry?.dispose()); }
   for (const m of [rack.glass, rack.rings]) if (m) { group.remove(m); m.dispose(); }
   rack.facade = null;
@@ -238,7 +215,7 @@ function buildFacade(rack) {
       const [cx, cy, w, h] = caseLocal(rack, c, r);
       const m = new THREE.Mesh(new THREE.PlaneGeometry(w, h), caseMat(tex)); m.position.set(cx, cy, 0.003); g.add(m);
     }
-    // Séparations intérieures : objets fins, qu'on peut toucher et allumer dans « Ajuster les séparations ».
+
     for (let i = 1; i < cols; i++) {
       const x = caseLocal(rack, i, 0)[0] + (rack.flip ? 1 : -1) * colW[i] / 2;
       const m = new THREE.Mesh(new THREE.PlaneGeometry(SEP_W, rack.H), sepMat); m.position.set(x, BASE + rack.H / 2, 0.006);
@@ -251,20 +228,19 @@ function buildFacade(rack) {
     group.add(g); rack.facade = g;
     paintSeps(rack);
   }
-  // Nombre maximal de bouteilles visibles : toutes les places des cases maçonnées, sinon selon la disposition.
+
   const n = rack.isCases ? rack.places.flat().reduce((s, p) => s + p.length, 0) : cols * rows * layout.pts.length;
-  // Toutes les bouteilles sont montrées culot vers l'allée (bouchon caché), quel que soit le rangement réel.
+
   rack.glass = new THREE.InstancedMesh(glassGeo, glassMat, Math.max(1, n));
   rack.rings = new THREE.InstancedMesh(ringGeo, ringMat, Math.max(1, rack.isCases ? n : cols * rows));
   for (const m of [rack.glass, rack.rings]) { m.count = 0; m.frustumCulled = false; group.add(m); }
   rack.rings.renderOrder = 5;
 }
-const SEP_W = 0.025;   // épaisseur dessinée d'une séparation entre deux cases
+const SEP_W = 0.025;
 const sepMat = new THREE.MeshBasicMaterial({ color: 0x1f2630 });
-// Réglage des séparations en cours (déclaré ici : les casiers sont construits avant la section « Ajuster »)
-export let adjust = null;   // { k, before: { colW, rowH }, sel: { axis, i } | null, drag: { from, sizes } | null }
-const sepHlMat = new THREE.MeshBasicMaterial({ color: C.trouve });   // séparation choisie (orange)
-/** Séparations épaissies pendant « Ajuster les séparations », celle qui est choisie en orange. */
+
+export let adjust = null;
+const sepHlMat = new THREE.MeshBasicMaterial({ color: C.trouve });
 export function paintSeps(rack) {
   const on = adjust?.k === rack.key;
   for (const m of rack.seps || []) {
@@ -275,22 +251,16 @@ export function paintSeps(rack) {
 }
 const caseMatCache = new Map();
 function caseMat(tex) { if (!caseMatCache.has(tex)) caseMatCache.set(tex, new THREE.MeshBasicMaterial({ map: tex })); return caseMatCache.get(tex); }
-/**
- * Centre et taille d'une case dans le repère du casier : [cx, cy, largeur, hauteur].
- * Colonne 0 : à gauche de qui regarde la face, ou à droite quand le casier est « retourné » (`flip`) ; le casier peut
- * être en long ou en travers, ses bouteilles le suivent.
- */
 export function caseLocal(rack, c, r) {
   const { colW, rowH, rowY } = rack.grid, w = colW[c], h = rowH[r];
   return [colCenterX(rack.grid, rack.flip, c), BASE + rowY[r] + h / 2, w, h];
 }
-/** Position d'une bouteille de case maçonnée dans son casier (selon son rang dans la pile), ou null si elle ne tient pas. */
 export function bottleLocal(rec) {
   const { k, c, r, u } = parseId(rec.id), rack = racks[k];
   if (!u || !rack?.isCases || !inRack(k, c, r)) return null;
   const p = rack.places[c][r][rec.pile ?? 0]; if (!p) return null;
   const [cx, cy] = caseLocal(rack, c, r);
-  return [cx + p[0], cy + p[1]];   // x positif = à droite vu depuis l'allée, comme le repère du casier
+  return [cx + p[0], cy + p[1]];
 }
 function slotLocal(rack, c, r) { const [x, y] = caseLocal(rack, c, r); return [x, y]; }
 export function slotWorld(key, c, r, out = new THREE.Vector3()) {
@@ -299,7 +269,6 @@ export function slotWorld(key, c, r, out = new THREE.Vector3()) {
 }
 export const inRack = (key, c, r) => racks[key] && c >= 0 && r >= 0 && c < racks[key].cols && r < racks[key].rows;
 
-/** Retire un casier de la scène (casier ajouté puis abandonné pendant le réglage) en libérant ce qui lui est propre. */
 function dropRack(k) {
   const r = racks[k]; if (!r) return;
   scene.remove(r.group); decor.remove(r.label);
@@ -308,20 +277,18 @@ function dropRack(k) {
   r.label.material.map.dispose(); r.label.material.dispose();
   delete racks[k];
 }
-// Noms des étiquettes vus depuis l'entrée (gauche/droite échangées au fond pour les casiers d'origine sans nom).
+
 const shortName = (k) => rackLabel(shown, k).replace(', côté', '');
 for (const k of Object.keys(shown.racks)) makeRack(k);
 
-// ---------- Pastilles des bouteilles ----------
-let hiddenId = null;     // bouteille « sortie » (présentée en gros plan)
+let hiddenId = null;
 const tmpP = new THREE.Vector3(), tmpS = new THREE.Vector3(), IDQ = new THREE.Quaternion();
-/** Redessine les bouteilles enregistrées dans les casiers (plusieurs par emplacement selon la quantité et le type de rangement). */
 export function rebuildBottles() {
   for (const k of Object.keys(racks)) {
     const rack = racks[k], { pts, s } = rack.layout; let i = 0;
     tmpS.setScalar(s);
-    if (rack.isCases) {   // une pastille par bouteille, à sa place dans la pile, à taille réelle
-      tmpS.setScalar(BOTTLE_D / 0.149);   // 0,149 m : diamètre du culot de glassGeo
+    if (rack.isCases) {
+      tmpS.setScalar(BOTTLE_D / 0.149);
       for (const rec of records.values()) {
         if (rec.vide || rec.id === hiddenId || !rec.id.startsWith(k + ':')) continue;
         const pos = bottleLocal(rec); if (!pos) continue;
@@ -330,7 +297,7 @@ export function rebuildBottles() {
       }
     } else for (let c = 0; c < rack.cols; c++) for (let r = 0; r < rack.rows; r++) {
       const id = slotId(k, c, r), rec = bottleAt(id);
-      if (!rec || id === hiddenId) continue;   // non enregistrée : l'emplacement reste vide à l'écran
+      if (!rec || id === hiddenId) continue;
       const [lx, ly] = slotLocal(rack, c, r), t = typeOf(rec);
       for (let j = Math.min(pts.length, qty(rec)) - 1; j >= 0; j--) {
         tmpM.compose(tmpP.set(lx + pts[j][0], ly + pts[j][1], pts[j][2]), IDQ, tmpS);
@@ -341,19 +308,17 @@ export function rebuildBottles() {
     rack.glass.count = i; rack.glass.instanceMatrix.needsUpdate = true; if (rack.glass.instanceColor) rack.glass.instanceColor.needsUpdate = true;
   }
 }
-export let highlighted = [];    // identifiants mis en évidence par la recherche (anneaux orange)
-export let picked = false;      // un résultat de recherche a été choisi : un enregistrement ne rallume pas toute la recherche
-/** Bouteilles à entourer d'orange (recherche, ligne de liste touchée) ; redessine les anneaux. */
+export let highlighted = [];
+export let picked = false;
 export function setHighlight(ids) { highlighted = ids; rebuildRings(); }
-/** Un résultat de recherche a été choisi (true) : un enregistrement ne rallume plus toute la recherche. */
 export function setPicked(v) { picked = v; }
 function rebuildRings() {
   const count = {}; for (const k of Object.keys(racks)) count[k] = 0;
   for (const id of highlighted) {
     const { k, c, r, u } = parseId(id); if (!inRack(k, c, r)) continue;
     const rack = racks[k];
-    // Case maçonnée : un anneau autour de la bouteille trouvée ; ailleurs, autour de l'emplacement.
-    const rec = records.get(id);   // une bouteille allumée a pu être retirée depuis
+
+    const rec = records.get(id);
     const pos = u ? (rec ? bottleLocal(rec) : null) : slotLocal(rack, c, r); if (!pos) continue;
     const s = u ? BOTTLE_D / 0.18 : rack.ringS;
     rack.rings.setMatrixAt(count[k]++, tmpM.compose(tmpP.set(pos[0], pos[1], BOTTLE_OUT + 0.004), IDQ, tmpS.setScalar(s)));
@@ -363,42 +328,37 @@ function rebuildRings() {
 export const selRing = new THREE.Mesh(new THREE.RingGeometry(0.082, 0.1, 40), new THREE.MeshBasicMaterial({ color: C.sel, transparent: true }));
 selRing.visible = false; selRing.renderOrder = 6; scene.add(selRing);
 
-// ---------- Caméra : vue d'ensemble ou casier de face ----------
-export const view = { mode: 'overview', key: null, az: entrySign() > 0 ? 0.42 : 0.42 + Math.PI, el: 0.9, zoom: 1, u: 0, v: 0, d: 5 };   // vue prise du côté de l'entrée
+export const view = { mode: 'overview', key: null, az: entrySign() > 0 ? 0.42 : 0.42 + Math.PI, el: 0.9, zoom: 1, u: 0, v: 0, d: 5 };
 const cam = { pos: new THREE.Vector3(), tgt: new THREE.Vector3(), ready: false };
 const goalPos = new THREE.Vector3(), goalTgt = new THREE.Vector3();
 const tanH = () => TAN_V * aspect;
 const fitDist = () => (Math.hypot(shown.cave.largeur / 2, L / 2) + 0.4) / (TAN_V * Math.min(1, aspect)) * (aspect > 1 ? 1.25 : 0.8);
-export const dFor = (width) => (width + 0.35) / 2 / tanH();                       // distance pour voir `width` mètres de casier
-// Partie de l'écran réellement libre pour la maquette : sous la barre de recherche, au-dessus de l'aide,
-// et de la barre du bas (mesurée sur la page, donc juste sur tous les iPhone).
+export const dFor = (width) => (width + 0.35) / 2 / tanH();
+
 let freeArea = { top: 0, bottom: 0 };
 function measureFreeArea() {
-  // En haut : la barre de recherche, ou le bandeau « Changer la disposition » quand il la remplace
+
   const bar = $('layoutBar'), h = window.innerHeight, top = (bar && !bar.hidden ? bar : $('topbar')).getBoundingClientRect().bottom + 8;
-  // (offsetParent est toujours nul pour un élément « fixed » : on teste la présence à l'écran avec getClientRects)
+
   const lows = ['nav', 'hint', 'layoutActions'].map((id) => $(id)).filter((el) => el && !el.hidden && el.getClientRects().length && el.textContent.trim())
     .map((el) => el.getBoundingClientRect().top).filter((y) => y > h / 2);
   freeArea = { top, bottom: h - (lows.length ? Math.min(...lows) - 8 : h) };
 }
-/** Part de la hauteur de l'écran où la maquette est visible (le reste est couvert par les boutons). */
 const usableRatio = () => clamp((window.innerHeight - freeArea.top - freeArea.bottom) / window.innerHeight, 0.4, 1);
-// Réglage « Changer la disposition » en cours (js/layout.js) : la scène le lit pour cadrer la vue
-export let layoutMode = null;   // { before, kind, sel, … } pendant le réglage
-/** Début (objet) ou fin (null) du réglage de la disposition (appelée par js/layout.js). */
+
+export let layoutMode = null;
 export function setLayoutMode(v) { layoutMode = v; }
-/** En vue casier, recentre l'image dans la partie libre de l'écran, pour que rien ne soit caché sous les boutons. */
 export function applyViewOffset() {
   measureFreeArea();
-  // Vue casier, ou vue d'ensemble pendant « Changer la disposition » (le bandeau couvre le haut de l'écran)
+
   const w = window.innerWidth, h = window.innerHeight, shift = view.mode === 'rack' || layoutMode ? (freeArea.bottom - freeArea.top) / 2 : 0;
   if (shift) camera.setViewOffset(w, h, 0, shift, w, h); else camera.clearViewOffset();
 }
-window.addEventListener('resize', () => { applyViewOffset(); clampView(); });   // rotation : la partie libre change
-export const dMax = (rack) => Math.max(dFor(rack.W), (rack.H + 0.5) / 2 / TAN_V / usableRatio());   // tout le casier, dans la partie libre
-// Zoom maximal : une case maçonnée peut remplir l'écran ; une place de casier métallique fait ≈ 55 px
+window.addEventListener('resize', () => { applyViewOffset(); clampView(); });
+export const dMax = (rack) => Math.max(dFor(rack.W), (rack.H + 0.5) / 2 / TAN_V / usableRatio());
+
 const dMin = (rack) => (rack.isCases ? 0.3 / 2 / tanH() : dFor(Math.max(0.25, 1.3 * rack.cw)));
-// Largeur montrée à l'ouverture d'un casier : assez d'emplacements pour se repérer, assez grands pour être touchés du doigt.
+
 export const viewW = (rack) => clamp(6 * rack.cw, 0.54, 1.4);
 export function clampView() {
   if (view.mode !== 'rack') { view.zoom = clamp(view.zoom, 0.4, 1.35); view.el = clamp(view.el, 0.3, 1.5); return; }
@@ -410,7 +370,7 @@ export function clampView() {
 }
 function computeGoal() {
   if (view.mode === 'overview') {
-    // Disposition : la maquette entière doit tenir entre le bandeau et les boutons du bas (elle occupe ≈ 55 % de la hauteur)
+
     const d = fitDist() * view.zoom * (layoutMode ? Math.max(1, 0.55 / usableRatio()) : 1);
     goalTgt.set(0, 0.9, 0);
     goalPos.set(Math.sin(view.az) * Math.cos(view.el), Math.sin(view.el), Math.cos(view.az) * Math.cos(view.el)).multiplyScalar(d).add(goalTgt);
@@ -431,30 +391,24 @@ export function applyVisibility() {
   applyViewOffset();
 }
 export function showOverview() { view.mode = 'overview'; view.key = null; applyVisibility(); }
-// Hauteur de visée au repos : casier centré dans la partie libre ; s'il est plus haut qu'elle (casiers métalliques,
-// zoomés pour le doigt), on montre le bas (rangée 1) juste au-dessus des boutons : le haut se découvre en glissant.
+
 export const restV = (rack) => Math.min(BASE + rack.H / 2 + 0.1, BASE - 0.02 + view.d * TAN_V * usableRatio());
 export function showRack(key) {
   const rack = racks[key];
   view.mode = 'rack'; view.key = key;
-  applyVisibility();   // d'abord : affiche les boutons de la vue casier, puis mesure la partie libre de l'écran
+  applyVisibility();
   view.d = Math.min(dFor(Math.min(rack.W, viewW(rack))), dMax(rack)); view.u = 0;
   view.v = restV(rack);
   clampView();
 }
-/**
- * Cadre une case maçonnée dans la partie de l'écran au-dessus de la fiche (`sheetTop`, en pixels), aussi grande
- * que possible mais sans que le culot d'une bouteille fasse moins de 44 px. Une case trop large pour cela est
- * cadrée sur son coin en bas à droite (le début de la pile) ; on fait glisser pour voir le reste.
- */
 export function focusCase(k, c, r, sheetTop = window.innerHeight * 0.5) {
   const rack = racks[k], [cx, cy, w, h] = caseLocal(rack, c, r), H = window.innerHeight;
   if (view.mode !== 'rack' || view.key !== k) showRack(k);
   const top = freeArea.top, bottom = Math.max(top + 120, sheetTop - 8), frac = (bottom - top) / H;
   const dFit = Math.max((w + 0.06) / 2 / tanH(), (h + 0.06) / 2 / TAN_V / frac);
-  const d44 = BOTTLE_D * H / (88 * TAN_V);   // distance où un culot de 8 cm fait 44 px à l'écran
+  const d44 = BOTTLE_D * H / (88 * TAN_V);
   view.d = Math.min(dFit, d44);
-  const m = 2 * view.d * TAN_V / H, yc = (freeArea.top + H - freeArea.bottom) / 2;   // mètres par pixel ; centre visé à l'écran
+  const m = 2 * view.d * TAN_V / H, yc = (freeArea.top + H - freeArea.bottom) / 2;
   if (dFit <= d44) { view.u = cx; view.v = cy - (yc - (top + bottom) / 2) * m; }
   else { view.u = cx + w / 2 + 0.02 - view.d * tanH(); view.v = cy - h / 2 - (yc - bottom + 4) * m; }
   clampView();
@@ -463,7 +417,7 @@ export function focusSlot(key, c, r) {
   const rack = racks[key], [lx, ly] = slotLocal(rack, c, r);
   if (view.mode !== 'rack' || view.key !== key) showRack(key);
   view.d = Math.min(view.d, dFor(Math.min(rack.W, viewW(rack))));
-  view.u = lx; view.v = ly - 0.44 * view.d * TAN_V;   // l'emplacement apparaît dans le haut de l'écran, au-dessus de la fiche
+  view.u = lx; view.v = ly - 0.44 * view.d * TAN_V;
   clampView();
 }
 function updateCamera(dt) {
@@ -474,7 +428,6 @@ function updateCamera(dt) {
   camera.position.copy(cam.pos); camera.lookAt(cam.tgt);
 }
 
-// ---------- La bouteille présentée en gros plan ----------
 export const hero = new THREE.Group(); hero.visible = false; scene.add(hero);
 const heroGlassMat = new THREE.MeshPhysicalMaterial({ color: 0x14220e, roughness: 0.06, metalness: 0, clearcoat: 1, clearcoatRoughness: 0.04, envMapIntensity: 1.6 });
 const heroCapMat = new THREE.MeshStandardMaterial({ color: 0x6e1020, roughness: 0.34, metalness: 0.75, envMapIntensity: 1.2 });
@@ -483,7 +436,7 @@ const labelTex = new THREE.CanvasTexture(labelCanvas); labelTex.colorSpace = THR
 let heroLabel;
 {
   const lathe = (pts, seg) => new THREE.LatheGeometry(pts.map(([r, y]) => new THREE.Vector2(r, y - 0.15)), seg);
-  // Profil d'une bouteille bordelaise : piqûre au fond, épaules marquées, bague au goulot
+
   hero.add(new THREE.Mesh(lathe([[0, 0.016], [0.012, 0.012], [0.024, 0.003], [0.031, 0], [0.0355, 0.0015], [0.0375, 0.007], [0.0375, 0.166], [0.0369, 0.178], [0.0345, 0.191],
     [0.0295, 0.203], [0.0225, 0.214], [0.0178, 0.224], [0.0155, 0.236], [0.0146, 0.25], [0.0142, 0.284], [0.0143, 0.2875], [0.0163, 0.289], [0.0163, 0.2965], [0.015, 0.2995], [0.0098, 0.3], [0, 0.3]], 72), heroGlassMat));
   hero.add(new THREE.Mesh(lathe([[0.0159, 0.236], [0.0151, 0.25], [0.0147, 0.284], [0.0148, 0.2872], [0.0168, 0.2887], [0.0168, 0.297], [0.0154, 0.3008], [0.008, 0.3014], [0, 0.3014]], 48), heroCapMat));
@@ -515,14 +468,14 @@ function drawLabel(b) {
   labelTex.needsUpdate = true;
 }
 export let heroAnim = null;
-// b = fiche de la bouteille, ou null pour une bouteille non enregistrée (sans étiquette)
+
 export function presentBottle(b, key, c, r) {
   const inPile = b && parseId(b.id).u, id = inPile ? b.id : slotId(key, c, r);
   heroGlassMat.color.setHex(b ? typeOf(b).verre : UNKNOWN_GLASS);
   heroCapMat.color.setHex(b ? typeOf(b).capsule : 0x1d1f23);
   heroLabel.visible = !!b; if (b) drawLabel(b);
   computeGoal();
-  const pos = inPile && bottleLocal(b);   // bouteille de case : elle sort de sa place dans la pile
+  const pos = inPile && bottleLocal(b);
   const n = racks[key].normal, s = pos ? racks[key].group.localToWorld(new THREE.Vector3(pos[0], pos[1], 0)) : slotWorld(key, c, r);
   const m = new THREE.Matrix4().lookAt(goalPos, goalTgt, camera.up), camQ = new THREE.Quaternion().setFromRotationMatrix(m);
   const fwd = new THREE.Vector3(0, 0, -1).applyQuaternion(camQ), up = new THREE.Vector3(0, 1, 0).applyQuaternion(camQ);
@@ -548,16 +501,13 @@ function updateHero(now) {
   hero.quaternion.slerpQuaternions(a.qIn, qTmp.copy(a.camQ).multiply(qSpin), u);
 }
 
-// ---------- Ajuster les séparations d'un casier en cases maçonnées ----------
-// On touche une séparation (elle s'allume) et on la fait glisser. Une séparation s'arrête d'elle-même avant
-// qu'une case n'ait plus assez de places pour ses bouteilles : aucune bouteille ne peut disparaître.
 export const sizesOf = (k, axis) => (axis === 'col' ? rk[k].colW : rk[k].rowH);
 export function startAdjust(k) {
   if (!racks[k]?.isCases) return;
-  if (adjust) endAdjust(false);   // un seul réglage à la fois : l'éventuel précédent est abandonné
+  if (adjust) endAdjust(false);
   const g = racks[k].grid;
   adjust = { k, before: { colW: rk[k].colW, rowH: rk[k].rowH }, sel: null, drag: null };
-  rk[k].colW = [...g.colW]; rk[k].rowH = [...g.rowH];   // copie de travail, enregistrée par « Terminé »
+  rk[k].colW = [...g.colW]; rk[k].rowH = [...g.rowH];
   showRack(k); view.d = dMax(racks[k]); clampView();
   document.body.classList.add('adjusting'); $('adjustBar').hidden = false; adjustText();
   paintSeps(racks[k]);
@@ -565,7 +515,6 @@ export function startAdjust(k) {
 function adjustText(extra = '') {
   $('adjustText').textContent = extra || 'Touchez une séparation entre deux cases, puis faites-la glisser.';
 }
-/** Redessine le casier après un changement de tailles (la taille totale ne change pas). */
 function rebuildRack(k) {
   const rack = racks[k]; rack.grid = rackGrid(rk[k]);
   buildFacade(rack); rebuildBottles(); rebuildRings();
@@ -574,8 +523,8 @@ export async function endAdjust(save) {
   if (!adjust) return;
   const { k, before } = adjust;
   if (save) {
-    try { writeConfig(config); }   // séparations réglées : rk (= config.racks) contient la copie de travail
-    catch { toast('Impossible d\'enregistrer le réglage sur cet appareil (stockage bloqué)'); return; }   // le mode reste ouvert
+    try { writeConfig(config); }
+    catch { toast('Impossible d\'enregistrer le réglage sur cet appareil (stockage bloqué)'); return; }
   } else {
     if (before.colW) rk[k].colW = before.colW; else delete rk[k].colW;
     if (before.rowH) rk[k].rowH = before.rowH; else delete rk[k].rowH;
@@ -587,10 +536,8 @@ export async function endAdjust(save) {
 $('adjustDone').onclick = () => endAdjust(true);
 $('adjustCancel').onclick = () => endAdjust(false);
 
-// ---------- Changer la disposition : dessin de la copie de travail (l'éditeur est dans js/layout.js) ----------
 const GOLD = 0xd8c48a;
 let drawnEntree = shown.entree, drawnCave = JSON.stringify(shown.cave), drawnVault = JSON.stringify(VAULT);
-/** Redessine la cave si ses dimensions, sa voûte ou son entrée ont changé, et replace les casiers (leurs bouteilles suivent). */
 function redrawLayout() {
   const v = vault(shown), cave = JSON.stringify(shown.cave), vs = JSON.stringify(v);
   if (cave !== drawnCave || vs !== drawnVault || drawnEntree !== shown.entree) {
@@ -598,16 +545,10 @@ function redrawLayout() {
   }
   for (const k of Object.keys(racks)) placeRack(k);
 }
-/** Noms des casiers (maquette et barre du bas) : ils suivent l'entrée et les noms tapés. */
 function relabel() {
   for (const k of Object.keys(racks)) { const m = racks[k].label.material; m.map.dispose(); m.map = rackLabelTex(shortName(k)); m.needsUpdate = true; }
   document.dispatchEvent(new CustomEvent('cave-racks', { detail: shown }));
 }
-/**
- * Remplace la copie de travail dessinée et redessine : casiers ajoutés ou retirés, positions, rotations, cave, voûte,
- * noms. Les bouteilles sont dans le groupe de leur casier : elles le suivent sans qu'aucune fiche change.
- * @param {object} next réglage complet (normalisé)
- */
 export function setShown(next) {
   shown = next;
   for (const k of Object.keys(racks)) if (!shown.racks[k]) dropRack(k);
@@ -616,19 +557,16 @@ export function setShown(next) {
   redrawLayout(); relabel();
   if (added) { rebuildBottles(); rebuildRings(); applyVisibility(); }
 }
-/** Meubles des casiers choisis en or, les autres de leur couleur. */
 export function paintChosen(keys) {
   const on = new Set(keys);
   for (const k of Object.keys(racks)) racks[k].body.material.color.setHex(on.has(k) ? GOLD : C.casier);
 }
-/** Point du doigt dans le repère du casier (ou null hors du casier). */
 export function rackPoint(k, cx, cy) {
   ndc.set((cx / window.innerWidth) * 2 - 1, -(cy / window.innerHeight) * 2 + 1);
   raycaster.setFromCamera(ndc, camera);
   const h = raycaster.intersectObject(racks[k].plane, false)[0];
   return h ? racks[k].group.worldToLocal(h.point.clone()) : null;
 }
-/** Séparation la plus proche du doigt, à moins de 24 px (zone de toucher élargie), ou null. */
 export function sepAt(k, l) {
   const rack = racks[k], mpp = 2 * view.d * TAN_V / window.innerHeight, tol = 24 * mpp;
   let best = null, bd = tol;
@@ -638,7 +576,6 @@ export function sepAt(k, l) {
   }
   return best;
 }
-/** Une case garde-t-elle assez de places pour ses bouteilles avec cette taille ? (butée des séparations) */
 function sizeAccepted(k, axis, index, size) {
   const { colW, rowH } = rk[k], n = axis === 'col' ? rowH.length : colW.length;
   for (let j = 0; j < n; j++) {
@@ -651,19 +588,18 @@ function sizeAccepted(k, axis, index, size) {
 const cmText = (m) => `${Math.round(m * 100)} cm`;
 export function dragSeparator(l) {
   const { k, sel, drag } = adjust, rack = racks[k];
-  // Déplacement mesuré depuis la colonne 0 (sens du casier, `flip`) ou depuis le bas (étagères)
+
   const delta = sel.axis === 'col' ? (rack.flip ? -1 : 1) * (l.x - drag.from.x) : l.y - drag.from.y;
   const next = moveSeparator(drag.sizes, sel.i, delta, (index, size) => sizeAccepted(k, sel.axis, index, size));
   if (sel.axis === 'col') rk[k].colW = next; else rk[k].rowH = next;
   rebuildRack(k);
   const a = next[sel.i], b = next[sel.i + 1];
-  // Colonnes dans l'ordre depuis l'entrée (au fond, l'index le plus grand a le plus petit numéro)
+
   const [n1, w1, n2, w2] = colNo(k, sel.i) < colNo(k, sel.i + 1) ? [colNo(k, sel.i), a, colNo(k, sel.i + 1), b] : [colNo(k, sel.i + 1), b, colNo(k, sel.i), a];
   adjustText(sel.axis === 'col' ? `Colonne ${n1} : ${cmText(w1)} · colonne ${n2} : ${cmText(w2)} de large`
     : `Rangée ${sel.i + 1} : ${cmText(a)} · rangée ${sel.i + 2} : ${cmText(b)} de haut`);
 }
 
-// ---------- Boucle d'animation ----------
 export let last = performance.now();
 export function frame(now) {
   const dt = Math.min(0.05, (now - last) / 1000); last = now;

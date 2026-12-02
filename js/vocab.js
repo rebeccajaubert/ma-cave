@@ -1,11 +1,7 @@
-// FICHIER GÉNÉRÉ par scripts/build-vocab.mjs le 2026-12-01 : NE PAS MODIFIER À LA MAIN, relancer le script.
-// Dictionnaire de départ de la correction des noms (chargé à la demande, au moment d'une lecture par Gemini).
-// Sources et licences : voir VOCAB_SOURCES ci-dessous et la section « Dictionnaire de départ » du README.
+// FICHIER GÉNÉRÉ par scripts/build-vocab.mjs : NE PAS MODIFIER À LA MAIN, relancer le script.
 
-/** Sources, licences et date du dictionnaire. */
 export const VOCAB_SOURCES = "Dictionnaire de départ, généré le 2026-12-01 par scripts/build-vocab.mjs. Sources :\n- appellations : INAO, « Aires géographiques des AOC/AOP » et « Référentiel des produits SIQO » (data.gouv.fr, Licence Ouverte Etalab 2.0) ; grandes appellations étrangères relevées sur Wikipédia ;\n- cépages : OpenWines / FranceAgriMer « area_cepages_france » (PDDL) et Wikidata (CC0) ;\n- régions : liste du script, relevée sur Wikipédia ;\n- noms : classements officiels (1855, Graves, Saint-Émilion) relevés sur Wikipédia, Wikidata (CC0), répertoire SIRENE de l'INSEE via recherche-entreprises.api.gouv.fr (Licence Ouverte Etalab 2.0).";
 
-/** Noms connus par champ de la fiche (graphie d'affichage ; comparaison par normKey). */
 export const VOCAB = {
   nom: [
     "Aaron Wines", "Abbaye d'Eberbach", "Abbot's Passage Supply Co.", "Abreu Vineyards", "Acacia Winery", "Achaia Clauss", "Adelaida Vineyards & Winery", "Adelsheim Vineyard", "Adler Fels", "Adrianna Vineyard", "Adrien Lannes de Montebello", "Ahlgren Vineyard",

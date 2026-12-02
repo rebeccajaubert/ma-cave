@@ -1,5 +1,3 @@
-// Tests du dictionnaire de départ (js/vocab.js, généré par scripts/build-vocab.mjs).
-// Une entrée fausse serait imposée automatiquement à l'utilisateur : on vérifie la propreté de la liste.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { VOCAB, VOCAB_SOURCES } from '../js/vocab.js';
@@ -25,7 +23,6 @@ test('vocab : repères connus présents, orthographe de référence', () => {
   for (const c of ['Merlot', 'Cabernet Sauvignon', 'Chardonnay']) assert.ok(VOCAB.cepage.includes(c), c);
 });
 
-// Revue de la tâche 4 : entrées qui ne sont pas des vins, relevées dans une première génération.
 test('vocab : ni lieu, ni spiritueux, ni bâtiment ancien parmi les noms', () => {
   for (const n of ['Cilla del Cabildo', 'Casa de los Diezmos', 'Conjunto de quatro lagares cavados na rocha', 'Pennsylvania Renaissance Faire',
     'Ardèche', 'Domaine Prive Cognac', 'Domaine et Distillerie Brillouet', 'Mas et Fils']) assert.ok(!VOCAB.nom.includes(n), n);

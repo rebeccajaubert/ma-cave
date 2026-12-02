@@ -3,6 +3,13 @@
 Format inspiré de [Keep a Changelog](https://keepachangelog.com/fr/1.1.0/), versionnement [sémantique](https://semver.org/lang/fr/) :
 `MAJEUR.MINEUR.CORRECTIF`. Le numéro de version est défini dans `version.js` (voir README, « Publier une version »).
 
+## [Non publié]
+
+### Modifié
+- Nettoyage interne : tous les commentaires du code sont retirés (il se suffit à lui-même). Aucun changement visible dans l'application.
+- Les petits fichiers relais laissés à la racine pour la version 1.0.0 sont supprimés (`app.js`, `lib.js`, `db.js`, `scan.js`, `style.css`) : un téléphone encore en 1.0.0 doit d'abord passer par la page `maj.html`. Les fiches et les réglages ne sont pas touchés.
+- Exports inutiles retirés dans `js/`. Aucun changement de comportement.
+
 ## [1.1.0] - 2026-12-02
 
 ### Ajouté

@@ -1,4 +1,3 @@
-// Réglage v5 de l'éditeur de cave : clés libres, positions absolues, dimensions, noms, colonnes.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { normalizeConfig, DEFAULT_CONFIG, isValidId, readStoredConfig, newRackKey, rackLabel, racksFromEntrance,
@@ -13,7 +12,7 @@ test('défaut : la cave de Verdelot, aux dimensions d\'aujourd\'hui', () => {
   assert.deepEqual([c.racks.IG.px, c.racks.IG.dir, c.racks.IG.flip], [-0.5, '-x', true]);
   assert.deepEqual([c.racks.ID.px, c.racks.ID.dir, c.racks.ID.flip], [0.5, '+x', false]);
   assert.deepEqual([c.racks.D.px, c.racks.D.dir, c.racks.D.flip], [2.2, '-x', true]);
-  assert.deepEqual(normalizeConfig(c), c);   // stable
+  assert.deepEqual(normalizeConfig(c), c);
 });
 
 test('ancien réglage (v4) : positions absolues et dimensions qu\'il a aujourd\'hui', () => {
@@ -25,21 +24,21 @@ test('ancien réglage (v4) : positions absolues et dimensions qu\'il a aujourd\'
   const W = (k) => rackGrid(c.racks[k]).W;
   const len = caveLength([{ W: W('G'), z: 1.2, island: false }, { W: W('IG'), z: 0, island: true }, { W: W('ID'), z: 0, island: true }, { W: W('D'), z: -2, island: false }]);
   assert.equal(c.cave.largeur, 5.2); assert.ok(Math.abs(c.cave.longueur - len) < 0.005);
-  assert.ok(Math.abs(vault(c).rise - 2.6) < 1e-9);   // voûte en demi-cercle de 2,60 m, comme avant l'éditeur
-  assert.equal(c.racks.G.x, undefined); assert.equal(c.racks.G.z, undefined);   // anciens décalages non réécrits
+  assert.ok(Math.abs(vault(c).rise - 2.6) < 1e-9);
+  assert.equal(c.racks.G.x, undefined); assert.equal(c.racks.G.z, undefined);
   assert.deepEqual(normalizeConfig(c), c);
 });
 
 test('réglage v4 d\'origine (rien de déplacé) : exactement les dimensions par défaut', () => {
   const v4 = { rev: 3, entree: 'avant', racks: { G: { style: 'cases', cols: 6, rows: 5 }, IG: { style: 'cases', cols: 6, rows: 5 }, ID: { style: 'metal', cols: 36, rows: 15 }, D: { style: 'metal', cols: 36, rows: 15 } } };
   assert.deepEqual(normalizeConfig(v4), { ...DEFAULT_CONFIG, nom: DEFAULT_CONFIG.nom });
-  assert.deepEqual(normalizeConfig({ ...v4, racks: { ...v4.racks, G: { ...v4.racks.G, x: -0.3 } }, }).racks.G.px, -2.2);   // un mur ne recule pas dans la voûte
+  assert.deepEqual(normalizeConfig({ ...v4, racks: { ...v4.racks, G: { ...v4.racks.G, x: -0.3 } }, }).racks.G.px, -2.2);
 });
 
 test('rev 4 : un casier retiré n\'est pas recréé ; aucun casier n\'est jeté', () => {
   const c = normalizeConfig({ ...DEFAULT_CONFIG, racks: { D: DEFAULT_CONFIG.racks.D, C7: { style: 'alveoles', cols: 5, rows: 3, px: 0, pz: 40, dir: '+z', flip: false, nom: 'Fond' } } });
   assert.deepEqual(Object.keys(c.racks), ['D', 'C7']);
-  assert.equal(c.racks.C7.pz, 3.3);   // borné dans la cave, pas supprimé
+  assert.equal(c.racks.C7.pz, 3.3);
   assert.equal(c.racks.C7.nom, 'Fond');
 });
 
@@ -66,7 +65,7 @@ test('newRackKey : jamais réutilisée, y compris d\'après les fiches', () => {
 test('rackLabel : nom tapé, sinon nom d\'origine vu depuis l\'entrée', () => {
   const c = normalizeConfig(null);
   assert.equal(rackLabel(c, 'G'), 'Mur gauche'); assert.equal(rackLabel({ ...c, entree: 'fond' }, 'G'), 'Mur droit');
-  assert.equal(rackLabel({ ...c, racks: { ...c.racks, G: { ...c.racks.G, nom: 'Cave <1>' } } }, 'G'), 'Cave <1>');   // texte brut : esc() à l'affichage
+  assert.equal(rackLabel({ ...c, racks: { ...c.racks, G: { ...c.racks.G, nom: 'Cave <1>' } } }, 'G'), 'Cave <1>');
 });
 
 test('racksFromEntrance : de gauche à droite pour qui entre', () => {
@@ -81,7 +80,7 @@ test('colNumber : en long 1 = près de l\'entrée ; en travers 1 = à gauche fac
   assert.equal(colNumber(D, 0, 'avant'), 1);
   const across = { ...G, dir: '+z', flip: false }, acrossF = { ...G, dir: '-z', flip: true };
   assert.equal(colNumber(across, 0, 'avant'), 1); assert.equal(colNumber(acrossF, 0, 'fond'), 6);
-  assert.equal(colNumber({ ...G, dir: '-x' }, 0, 'avant'), 6);   // G après deux quarts de tour : colonne 0 au fond
+  assert.equal(colNumber({ ...G, dir: '-x' }, 0, 'avant'), 6);
   for (const r of [G, D, across, acrossF, { ...D, dir: '+z' }]) for (const e of ['avant', 'fond']) for (const c of [0, 2, 5])
     assert.equal(colIndex(r, colNumber(r, c, e), e), c);
   assert.equal(colOrigin(G), 'entree'); assert.equal(colOrigin(across), 'gauche');

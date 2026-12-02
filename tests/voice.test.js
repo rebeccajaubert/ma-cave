@@ -1,4 +1,3 @@
-// Tests de la saisie à la voix : requête et réponse Gemini (scan.js), fusion dans la fiche (lib.js). Aucun appel réseau réel.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { voicePrompt, buildVoiceRequest, parseVoiceResponse, readVoice, scanErrorMessage } from '../js/scan.js';
@@ -30,9 +29,9 @@ test('parseVoiceResponse : normalise les nombres, rejette le reste', () => {
   const r = parseVoiceResponse(reply({ transcription: ' Talbot  2016 ', nom: 'Château Talbot', millesime: '16', apogee: 'avant 2030',
     couleur: 'Rouge', quantite: 'six', prix: '20,50 €', note: '17/20', commentaire: 'x'.repeat(400), region: '<b>Bordeaux</b>' }));
   assert.equal(r.transcription, 'Talbot 2016'); assert.equal(r.millesime, ''); assert.equal(r.apogee, '2030');
-  assert.equal(r.couleur, 'rouge'); assert.equal(r.quantite, null); assert.equal(r.prix, '20,5');   // écrit à la française, comme on le taperait
+  assert.equal(r.couleur, 'rouge'); assert.equal(r.quantite, null); assert.equal(r.prix, '20,5');
   assert.equal(r.note, '17');
-  assert.equal(r.commentaire.length, 300); assert.equal(r.region, '<b>Bordeaux</b>');   // échappé à l'affichage, pas ici
+  assert.equal(r.commentaire.length, 300); assert.equal(r.region, '<b>Bordeaux</b>');
   assert.equal(parseVoiceResponse(reply({ quantite: 6, note: '25', prix: '-3' })).quantite, 6);
   assert.equal(parseVoiceResponse(reply({ note: '25' })).note, '');
   assert.equal(parseVoiceResponse(reply({ prix: '-3' })).prix, '');
@@ -67,7 +66,6 @@ test('readVoice : clé en en-tête, jamais dans l\'URL ; sans clé -> nokey', as
 
 test('scanErrorMessage connaît « empty »', () => assert.match(scanErrorMessage({ kind: 'empty' }), /rien entendu/));
 
-// ---------- Fusion dans la fiche (lib.js) ----------
 import { mergeVoice } from '../js/lib.js';
 
 const F = ['nom', 'couleur', 'millesime', 'apogee', 'appellation', 'region', 'cepage', 'quantite', 'prix', 'note', 'commentaire'];
@@ -94,8 +92,6 @@ test('mergeVoice : un champ tapé à la main après un remplissage vocal n\'est 
   assert.deepEqual(r.set, {}); assert.deepEqual(r.auto, []);
 });
 
-// Google refuse une valeur vide dans une énumération du schéma (« enum[0]: cannot be empty ») : la requête avec schéma
-// échouait toujours (400) et seule la seconde, sans schéma, passait.
 import { buildRequest } from '../js/scan.js';
 test('schémas de réponse : aucune valeur vide dans les énumérations (photo et voix)', () => {
   const enums = (schema) => Object.values(schema.properties).flatMap((p) => p.enum || []);
@@ -104,7 +100,6 @@ test('schémas de réponse : aucune valeur vide dans les énumérations (photo e
   for (const s of [photo, voix]) assert.ok(!enums(s).includes(''), JSON.stringify(enums(s)));
 });
 
-// ---------- Relecture finale ----------
 import { parseLabelResponse } from '../js/scan.js';
 
 test('couleur : « rosé » avec accent est reconnu (photo et voix)', () => {
@@ -117,10 +112,9 @@ test('scanErrorMessage : nom du réglage à jour, message propre à la voix', ()
   assert.match(scanErrorMessage({ kind: 'key' }), /Lecture automatique/);
   assert.doesNotMatch(scanErrorMessage({ kind: 'format' }, 'voix'), /tiquette/);
   assert.match(scanErrorMessage({ kind: 'format' }, 'voix'), /pas compris/);
-  assert.match(scanErrorMessage({ kind: 'format' }), /tiquette illisible/);   // la photo garde son message
+  assert.match(scanErrorMessage({ kind: 'format' }), /tiquette illisible/);
 });
 
-// Essai au simulateur iOS : Gemini a renvoyé « 00:00: offerte par Paul… 00:04: dix… » pour un enregistrement.
 test('parseVoiceResponse : les horodatages de la transcription audio sont retirés', () => {
   const t = (s) => parseVoiceResponse(reply({ transcription: s, nom: 'x' })).transcription;
   assert.equal(t('00:00: offerte par Paul, 120 euros 00:04: dix, à boire avant 2030.'), 'offerte par Paul, 120 euros dix, à boire avant 2030.');
