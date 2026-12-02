@@ -1,6 +1,6 @@
 import { forget, forgetQuestion, memoryRows, slotId, parseId, caseIdOf, qty, BOTTLE_D, pileOf, moveCase, undoMoveCase, norm, esc, suggestions, findKnownWine, inheritableFields, clamp, placeLost, undoPlaceLost, realRecordCount, totalBottles, normalizeConfig, stepProblem, problemText, newRackKey, findFreeSpot } from './lib.js';
 import { getApiKey, cleanApiKey, setApiKey, clearApiKey } from './scan.js';
-import { checkScanKey, markHand, runScan, runVoice, showCorrectionsList, showScanSettings, showVoiceZone, startVoice, stopVoice, voice } from './autofill.js';
+import { canRecord, checkScanKey, markHand, runScan, runVoice, showCorrectionsList, showScanSettings, showVoiceZone, startVoice, stopVoice, voice } from './autofill.js';
 import { exportData, restoreCopy, showCopies } from './backup.js';
 import { correctionDraft, correctionSnapshot, getMemory, learnFromSave, restoreCorrections, saveMemory } from './corrections.js';
 import { WINE_FIELDS, addToCase, capacityOf, isCasesRack, locText, removeBottles, styleOf, wineOf } from './cases.js';
@@ -243,7 +243,7 @@ function showForm(id, draft = null) {
 
   if (b._hand) $('form').dataset.hand = b._hand;
   if (b._auto) $('form').dataset.auto = b._auto;
-  if (b._voice) showVoiceZone(b._voice);
+  if (b._voice) showVoiceZone(b._voice, '', { hidden: canRecord() });
   if (draft) restoreCorrections($('form'), draft);
 }
 function formDraft() {

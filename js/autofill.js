@@ -55,8 +55,13 @@ const PHOTO_ACTS = '[data-act=photo], [data-act=scan], [data-act=nophoto]';
 const listOf = (s) => (s ? s.split(',').filter(Boolean) : []);
 export function markHand(form, name) { const h = listOf(form.dataset.hand); if (!h.includes(name)) { h.push(name); form.dataset.hand = h.join(','); } }
 
-export function showVoiceZone(text, hint = '') {
+export const canRecord = () => !!navigator.mediaDevices?.getUserMedia && typeof MediaRecorder !== 'undefined';
+
+function revealVoiceZone() { const zone = $('voiceZone'); if (zone) zone.hidden = false; }
+
+export function showVoiceZone(text, hint = '', { hidden = false } = {}) {
   const zone = $('voiceZone'); if (!zone) return;
+  zone.hidden = hidden;
   zone.innerHTML = `${hint ? `<p class="help">${esc(hint)}</p>` : ''}
     <label class="field">J'ai compris :<textarea id="voiceText" rows="3" placeholder="Château Talbot 2016, Saint-Julien, j'en ai six…"></textarea></label>
     <div class="btns"><button type="button" class="btn primary" data-act="voice-text">Remplir la fiche</button></div>`;
@@ -72,7 +77,7 @@ function tickVoice() {
 }
 export async function startVoice() {
   const form = $('form'); if (!form || voice || form.dataset.scanning) return;
-  if (!navigator.mediaDevices?.getUserMedia || typeof MediaRecorder === 'undefined') {
+  if (!canRecord()) {
     return showVoiceZone($('voiceText')?.value || '', 'Touchez le champ ci-dessous puis le micro du clavier pour dicter, ou écrivez.');
   }
   const token = scanToken, id = form.dataset.id;
@@ -128,7 +133,7 @@ function resetVoiceBtn() {
 }
 function voiceError(msg) {
   const st = $('scanStatus'); if (st) { st.className = 'scan err'; st.textContent = msg; }
-  if (!$('voiceText')) showVoiceZone('');
+  if (!$('voiceText')) showVoiceZone(''); else revealVoiceZone();
 }
 export async function runVoice({ audio, text }) {
   const form = $('form'), key = getApiKey();
@@ -149,7 +154,7 @@ export async function runVoice({ audio, text }) {
     const out = await readVoice({ audio, text, before, apiKey: key, year: new Date().getFullYear() });
     const gone = () => { const f = $('form'); return token !== scanToken || !f || f.dataset.id !== id; };
     if (gone()) return;
-    showVoiceZone(audio ? [before, out.transcription].filter(Boolean).join(' ') : String(text));
+    showVoiceZone(audio ? [before, out.transcription].filter(Boolean).join(' ') : String(text), '', { hidden: !!audio });
     const fields = [...$('form').elements].filter((el) => el.name && el.type !== 'hidden' && el.type !== 'submit').map((el) => el.name).concat('couleur');
 
     const hand = listOf($('form').dataset.hand);
@@ -166,12 +171,13 @@ export async function runVoice({ audio, text }) {
     f.dataset.auto = auto.join(',');
     const corrected = showCorrections(f, pickSet(notes, set), Object.keys(set).filter((k) => set[k] === ''));
     prefillFromKnown(f);
+    if (!auto.length) revealVoiceZone();
     say('ok', !auto.length ? 'Compris, mais rien de nouveau à mettre dans la fiche.' : fillMessage('voix', corrected));
   } catch (e) {
     console.error(e);
     if (token === scanToken && $('form')) {
       say('err', scanErrorMessage(e, 'voix'));
-      if (!$('voiceText')) showVoiceZone(text || '', 'Vous pouvez aussi dicter avec le micro du clavier ou écrire ci-dessous.');
+      if (!$('voiceText')) showVoiceZone(text || '', 'Vous pouvez aussi dicter avec le micro du clavier ou écrire ci-dessous.'); else revealVoiceZone();
     }
   } finally {
 
