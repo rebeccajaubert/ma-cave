@@ -3,7 +3,7 @@
 Format inspiré de [Keep a Changelog](https://keepachangelog.com/fr/1.1.0/), versionnement [sémantique](https://semver.org/lang/fr/) :
 `MAJEUR.MINEUR.CORRECTIF`. Le numéro de version est défini dans `version.js` (voir README, « Publier une version »).
 
-## [Non publié]
+## [1.1.2] - 2026-12-02
 
 ### Modifié
 - **Ajout à la voix plus direct** : après « J'ai fini », la fiche se remplit toute seule et l'écran intermédiaire « J'ai compris » (texte + bouton « Remplir la fiche ») n'est plus affiché. Il réapparaît seulement quand il faut écrire à la main (micro refusé ou absent, erreur de lecture).
