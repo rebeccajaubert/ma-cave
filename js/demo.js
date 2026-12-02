@@ -1,5 +1,5 @@
 // Bouteilles d'exemple (mode développement seulement).
-import { RACK_ORDER, slotId, pileOf, newBottleId, parseId, caseIdOf, normalizePile, realRecordCount, migrateCaseRecords } from './lib.js';
+import { slotId, pileOf, newBottleId, parseId, caseIdOf, normalizePile, realRecordCount, migrateCaseRecords } from './lib.js';
 import { capacityOf, isCasesRack, styleOf } from './cases.js';
 import { DEV, allBottles, persist, persistBatch, records } from './data.js';
 import { racks } from './scene.js';
@@ -13,7 +13,7 @@ const DEMO = [
 ];
 export async function seedDemo() {
   const list = [];
-  for (const k of RACK_ORDER) {
+  for (const k of Object.keys(racks)) {
     const st = styleOf(k);
     if (racks[k].isCases) {   // cases maçonnées : des piles de 1 à 20 bouteilles, par séries d'un même vin
       for (let c = 0; c < racks[k].cols; c++) for (let r = 0; r < racks[k].rows; r++) {

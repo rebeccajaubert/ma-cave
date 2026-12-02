@@ -185,6 +185,11 @@ body.adjusting #adjustBar { top: calc(var(--sat) + 12px); }
   background: #fff4d6; color: #4a3500; border: 2px solid #e0a800; border-radius: 16px; padding: 8px 10px; font-size: 15px; line-height: 1.25; }
 #layoutBar .bannerRow { display: flex; gap: 8px; align-items: center; }
 #layoutBar .bannerRow[hidden] { display: none; }
+#layoutBar .bannerRow.wrap { flex-wrap: wrap; }
+#layoutBar .bannerRow.wrap button { flex: 1 1 40%; }
+#layoutBar .dimRow .lab { flex: 0 0 78px; }
+#layoutBar .dimRow button { flex: 0 0 52px; font-size: 22px; padding: 4px; }
+#layoutBar .dimRow input { flex: 1; min-width: 0; min-height: 44px; border-radius: 12px; border: 1px solid #d8c48a; text-align: center; font-size: 17px; font-weight: 700; color: var(--navy); }
 #layoutBar .lab { flex: 0 0 52px; font-weight: 700; }
 /* Message sur deux lignes réservées : le bandeau ne change pas de hauteur, les boutons ne bougent pas sous le doigt */
 #layoutText { min-height: 2.5em; display: flex; align-items: center; }
