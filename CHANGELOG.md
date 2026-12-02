@@ -3,7 +3,7 @@
 Format inspiré de [Keep a Changelog](https://keepachangelog.com/fr/1.1.0/), versionnement [sémantique](https://semver.org/lang/fr/) :
 `MAJEUR.MINEUR.CORRECTIF`. Le numéro de version est défini dans `version.js` (voir README, « Publier une version »).
 
-## [Non publié]
+## [1.1.1] - 2026-12-02
 
 ### Modifié
 - Nettoyage interne : tous les commentaires du code sont retirés (il se suffit à lui-même). Aucun changement visible dans l'application.
