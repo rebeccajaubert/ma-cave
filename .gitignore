@@ -4,3 +4,6 @@
 .claude/settings.local.json
 .claude/state/
 .superpowers/
+
+# Téléchargements du script du dictionnaire de départ (scripts/build-vocab.mjs)
+scripts/.cache/

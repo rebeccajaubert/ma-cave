@@ -2,6 +2,7 @@
 import { parseId, caseIdOf, esc, caveSummary, totalBottles, qty, rackLimits, STYLES, rackGrid, rackSize, meters, clamp, recordsIn, drinkSoon, racksFromEntrance, colOrigin, newRackKey, removeRackPlan, MAX_RACKS, DEFAULT_STYLE } from './lib.js';
 import { getApiKey } from './scan.js';
 import { markHand } from './autofill.js';
+import { dropCorrection } from './corrections.js';
 import { copiesInfo, lastBackupText, storageLine, storageProtected } from './backup.js';
 import { styleOf } from './cases.js';
 import { DEV, TYPES, UNDO_CONFIG_KEY, allBottles, colIdx, colNo, config, rackName, persist, records, writeConfig } from './data.js';
@@ -142,8 +143,12 @@ function updateSize(box) {
   box.querySelector('[data-size]').textContent = sizeText(style, clamp(parseInt(v('cols')) || 0, 0, lim.cols), clamp(parseInt(v('rows')) || 0, 0, lim.rows), k);
 }
 $('sheetBody').addEventListener('input', (e) => { const box = e.target.closest('#configForm [data-rack], #rackAddForm [data-rack]'); if (box) updateSize(box); });
-// Fiche : un champ tapé à la main n'est plus jamais remplacé par la voix (les valeurs posées par le code ne déclenchent pas « input »)
-$('sheetBody').addEventListener('input', (e) => { if (e.target.form?.id === 'form' && e.target.name) markHand(e.target.form, e.target.name); });
+// Fiche : un champ tapé à la main n'est plus jamais remplacé par la voix (les valeurs posées par le code ne déclenchent pas « input »),
+// ni corrigé : sa zone de correction se ferme
+$('sheetBody').addEventListener('input', (e) => {
+  if (e.target.form?.id !== 'form' || !e.target.name) return;
+  markHand(e.target.form, e.target.name); dropCorrection(e.target.form, e.target.name);
+});
 /** Choix d'un type de rangement dans les réglages : met à jour l'aide et les maximums affichés. */
 export function pickStyle(chip) {
   const box = chip.closest('[data-rack]'), k = box.dataset.rack, style = chip.dataset.style, lim = rackLimits(style);
@@ -284,7 +289,7 @@ export function showWelcome() {
     <ol class="steps">
       <li><b>Choisissez un casier</b> : touchez-le sur la maquette, ou utilisez les boutons en bas de l'écran.</li>
       <li><b>Touchez une case</b> : elle s'affiche en grand avec ce qu'elle contient, et « Ajouter des bouteilles ». Touchez ensuite une bouteille pour voir sa fiche. Dans les casiers métalliques, touchez directement une place.</li>
-      <li><b>Photographiez l'étiquette ou parlez</b> : « 🎤 Parler », puis dites ce que vous savez de la bouteille (« Château Talbot 2016, j'en ai six, offert par Paul »). La fiche se remplit toute seule ; vérifiez, puis enregistrez (à activer une fois : menu, « Réglages », « Lecture automatique »).</li>
+      <li><b>Photographiez l'étiquette ou parlez</b> : « 🎤 Parler », puis dites ce que vous savez de la bouteille (« Château Talbot 2016, j'en ai six, offert par Paul »). La fiche se remplit toute seule ; vérifiez, puis enregistrez (à activer une fois : menu, « Réglages », « Lecture automatique »). Les noms sont corrigés d'après votre cave et vos corrections passées : sous le champ, une ligne dit ce qui a été changé, et « Remettre » l'annule.</li>
       <li><b>Cherchez</b> une bouteille en haut de l'écran : elle s'entoure d'orange dans la cave.</li>
     </ol>
     <p class="help">Glissez un doigt pour tourner la maquette ou faire défiler un casier, écartez deux doigts pour zoomer. Tout est enregistré sur ce téléphone, au fur et à mesure.</p>

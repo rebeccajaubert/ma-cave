@@ -1,19 +1,25 @@
 // Remplir une fiche automatiquement : lecture de l'étiquette (photo), saisie à la voix, réglages de la lecture automatique.
 import { getApiKey, scanLabel, scanErrorMessage, readVoice, testApiKey, clearApiKey } from './scan.js';
-import { esc, mergeVoice } from './lib.js';
+import { corrListHtml, esc, fillMessage, memoryRows, mergeVoice, pickSet } from './lib.js';
 import { bottleAt } from './data.js';
 import { draftPhoto, newScanToken, openSheet, prefillFromKnown, scanToken, setChip } from './sheet.js';
 import { $ } from './util.js';
+import { correctOut, getMemory, preloadDict, showCorrections } from './corrections.js';
+
+const SCAN_FIELDS = ['nom', 'millesime', 'appellation', 'region', 'cepage'];
 
 // ---------- Lecture de l'étiquette par photo ----------
-/** Range les champs lus sur l'étiquette dans le formulaire, sans écraser ce que l'utilisateur a déjà saisi. */
+/**
+ * Range les champs lus sur l'étiquette dans le formulaire, sans écraser ce que l'utilisateur a déjà saisi.
+ * @returns {{ n: number, set: Record<string, string> }} nombre de champs remplis, et valeurs écrites par champ
+ */
 function applyScan(form, out) {
-  let n = 0;
-  for (const k of ['nom', 'millesime', 'appellation', 'region', 'cepage']) {
-    const el = form.elements[k]; if (out[k] && !el.value.trim()) { el.value = out[k]; n++; }
+  let n = 0; const set = {};
+  for (const k of SCAN_FIELDS) {
+    const el = form.elements[k]; if (out[k] && !el.value.trim()) { el.value = out[k]; set[k] = String(out[k]); n++; }
   }
   if (out.couleur && !form.dataset.colorTouched && !bottleAt(form.dataset.id)) { setChip(out.couleur); n++; }
-  return n;
+  return { n, set };
 }
 /** Envoie la photo du formulaire à Gemini puis remplit les champs. Sans clé enregistrée, ne fait rien. */
 export async function runScan() {
@@ -25,16 +31,22 @@ export async function runScan() {
   const token = newScanToken(), id = form.dataset.id, status = $('scanStatus');
   const say = (cls, text) => { status.className = 'scan ' + cls; status.textContent = text; };
   say('busy', 'Lecture de l\'étiquette…');
+  preloadDict();   // le dictionnaire se charge pendant que Gemini lit la photo
   try {
     const out = await scanLabel({ dataUrl: draftPhoto, apiKey: key });
-    const f = $('form'); if (token !== scanToken || !f || f.dataset.id !== id) return;   // l'utilisateur est parti entre-temps
-    const n = applyScan(f, out);
+    const gone = () => { const f = $('form'); return token !== scanToken || !f || f.dataset.id !== id; };   // l'utilisateur est parti entre-temps
+    if (gone()) return;
+    // Orthographe des noms corrigée avant d'entrer dans la fiche : seulement les champs que la photo va remplir (vides)
+    const notes = await correctOut(out, SCAN_FIELDS.filter((k) => !$('form').elements[k].value.trim()), id);
+    if (gone()) return;
+    const f = $('form'), { n, set } = applyScan(f, out);
+    const corrected = showCorrections(f, pickSet(notes, set));
     if (!n) {
       const read = ['nom', 'millesime', 'appellation', 'region', 'cepage'].some((k) => out[k]);
       return read ? say('ok', 'Étiquette lue : vos saisies ont été conservées.') : say('err', 'Rien de lisible trouvé sur la photo : saisissez les informations à la main.');
     }
     prefillFromKnown(f);
-    say('ok', 'Étiquette lue : vérifiez les champs avant d\'enregistrer.');
+    say('ok', fillMessage('photo', corrected));
   } catch (e) {
     console.error(e);
     if (token === scanToken && $('form')) say('err', scanErrorMessage(e));
@@ -150,11 +162,19 @@ export async function runVoice({ audio, text }) {
   const token = newScanToken(), id = form.dataset.id, status = $('scanStatus');
   const say = (cls, msg) => { status.className = 'scan ' + cls; status.textContent = msg; };
   say('busy', 'Je remplis la fiche…');
+  preloadDict();   // le dictionnaire se charge pendant que Gemini comprend
   try {
     const out = await readVoice({ audio, text, before, apiKey: key, year: new Date().getFullYear() });
-    const f = $('form'); if (token !== scanToken || !f || f.dataset.id !== id) return;   // l'utilisateur est parti entre-temps
+    const gone = () => { const f = $('form'); return token !== scanToken || !f || f.dataset.id !== id; };   // l'utilisateur est parti entre-temps
+    if (gone()) return;
     showVoiceZone(audio ? [before, out.transcription].filter(Boolean).join(' ') : String(text));
-    const fields = [...f.elements].filter((el) => el.name && el.type !== 'hidden' && el.type !== 'submit').map((el) => el.name).concat('couleur');
+    const fields = [...$('form').elements].filter((el) => el.name && el.type !== 'hidden' && el.type !== 'submit').map((el) => el.name).concat('couleur');
+    // Orthographe des noms corrigée avant d'entrer dans la fiche, jamais sur un champ tapé à la main
+    const hand = listOf($('form').dataset.hand);
+    const notes = await correctOut(out, fields.filter((k) => !hand.includes(k)), id);
+    if (gone()) return;
+    const f = $('form');
+    // Relu après l'attente : un champ tapé pendant la correction n'est pas remplacé (mergeVoice le saute)
     const { set, auto } = mergeVoice(out, { hand: listOf(f.dataset.hand), auto: listOf(f.dataset.auto), fields });
     for (const [k, val] of Object.entries(set)) {
       if (k === 'couleur') { setChip(val); continue; }
@@ -162,8 +182,9 @@ export async function runVoice({ audio, text }) {
       el.value = val; el.classList.add('filled'); setTimeout(() => el.classList.remove('filled'), 1500);
     }
     f.dataset.auto = auto.join(',');
+    const corrected = showCorrections(f, pickSet(notes, set), Object.keys(set).filter((k) => set[k] === ''));
     prefillFromKnown(f);
-    say('ok', auto.length ? 'Fiche remplie : vérifiez les champs avant d\'enregistrer.' : 'Compris, mais rien de nouveau à mettre dans la fiche.');
+    say('ok', !auto.length ? 'Compris, mais rien de nouveau à mettre dans la fiche.' : fillMessage('voix', corrected));
   } catch (e) {
     console.error(e);
     if (token === scanToken && $('form')) {
@@ -187,7 +208,24 @@ export function showScanSettings(msg = '') {
     <label class="field">Clé Google AI Studio<input id="scanKey" type="text" autocapitalize="none" autocorrect="off" spellcheck="false" autocomplete="off" placeholder="${has ? 'Une clé est déjà enregistrée' : 'AIza…'}"></label>
     <div class="btns"><button class="btn primary block" data-act="scan-save">Enregistrer la clé</button><button class="btn" data-act="scan-test">Tester</button>${has ? '<button class="btn danger" data-act="scan-clear">Désactiver</button>' : ''}</div>
     <p class="help"><b>À savoir :</b> la photo, ou ce que vous dites, est envoyé à Google pour être compris. Avec l'offre gratuite, Google peut réutiliser ces contenus pour améliorer ses produits : ne photographiez que des étiquettes, et ne dites que ce qui concerne la bouteille. La clé reste uniquement sur cet appareil et n'apparaît dans aucune sauvegarde.</p>
+    ${corrRow()}
     <div class="btns"><button class="btn block" data-act="settings">Retour</button></div>`, true);
+}
+/** Ligne « Corrections retenues (N) » des réglages ; rien tant que l'app n'a rien retenu (pas d'écran vide à ouvrir). */
+function corrRow() {
+  const n = memoryRows(getMemory()).length;
+  if (!n) return '';
+  return `<h3>Corrections retenues</h3>
+    <p class="help">Quand vous corrigez un nom mal compris, l'application s'en souvient pour la fois suivante.</p>
+    <div class="btns"><button class="btn block" data-act="corr-list">Corrections retenues (${n})</button></div>`;
+}
+/** Écran des corrections retenues (les plus récentes d'abord), avec « Oublier » sur chaque ligne. */
+export function showCorrectionsList() {
+  const rows = memoryRows(getMemory());
+  openSheet(`Corrections retenues (${rows.length})`, `
+    <p class="help">L'application corrige d'elle-même ces mots mal compris. Touchez « Oublier » si une correction est fausse.</p>
+    <div class="list">${corrListHtml(rows)}</div>
+    <div class="btns"><button class="btn block" data-act="scan-settings">Retour</button></div>`, true);
 }
 /** Teste la clé (saisie ou enregistrée) et affiche le résultat dans l'écran de réglages. */
 export async function checkScanKey(key, { keep }) {
