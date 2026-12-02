@@ -3,7 +3,7 @@
 Format inspiré de [Keep a Changelog](https://keepachangelog.com/fr/1.1.0/), versionnement [sémantique](https://semver.org/lang/fr/) :
 `MAJEUR.MINEUR.CORRECTIF`. Le numéro de version est défini dans `version.js` (voir README, « Publier une version »).
 
-## [Non publié]
+## [1.1.0] - 2026-12-02
 
 ### Ajouté
 - **Changer la disposition, en direct sur la maquette** (menu → *Rangement de la cave* → **Changer la disposition**) : un petit menu propose **L'entrée**, **Les dimensions** ou **Les casiers** ; la maquette s'affiche alors avec seulement les boutons utiles. Chaque appui se voit tout de suite ; **Enregistrer** garde tout d'un coup, **Annuler** remet tout comme avant. Le **texte écrit au sol** (« La Cave de Verdelot » par défaut) se change dans l'écran *Rangement de la cave*.
