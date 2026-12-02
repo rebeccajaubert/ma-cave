@@ -92,6 +92,7 @@ Pas de build : des fichiers statiques et des modules ES natifs.
 ```bash
 npm test          # tests automatiques de la logique (Node ≥ 20, sans dépendance)
 npm run test:e2e  # tests de bout en bout dans un vrai Chrome sans écran, au format iPhone (Node ≥ 22 ; Chrome ou Chromium, sinon variable CHROME_BIN)
+                  # variables : E2E_REQUIRED=1 (pas de Chrome = échec, au lieu de tests sautés), E2E_WATCHDOG_MS (arrêt global, 8 min par défaut), E2E_CPU=4 (processeur 4 fois plus lent)
 npm run serve     # serveur local sur http://localhost:8765  (ou : python3 -m http.server 8765)
 ```
 

@@ -65,7 +65,6 @@ describe('éditeur de cave (Chrome, format iPhone)', { skip }, () => {
   const stored = async (k) => JSON.parse(await ls(k));
   /** Contenu de la base, trié, pour comparer « avant » et « après » octet pour octet. */
   const signature = () => page.run(async () => JSON.stringify((await window.__cave.store.getAll()).sort((a, b) => a.id.localeCompare(b.id))));
-  const toast = () => page.run(() => document.getElementById('toast').textContent);
   /** Clique « OK » (ou un autre bouton) du dialogue dès qu'il s'affiche : à lancer avant l'action qui l'ouvre. */
   const answerDialog = (id = 'dialogOk') => page.run((id) => window.__answer(id), id);
 
@@ -229,6 +228,7 @@ describe('éditeur de cave (Chrome, format iPhone)', { skip }, () => {
       form.requestSubmit(); await window.__until(() => S.layoutMode?.sel);
       return { mode: S.layoutMode?.kind, sel: S.layoutMode?.sel, rack: S.shown.racks.C5 && { style: S.shown.racks.C5.style, nom: S.shown.racks.C5.nom }, avant: Object.keys(S.shown.racks) };
     }, name);
+    assert.deepEqual(added.avant, ['G', 'IG', 'ID', 'D', 'C5']);
     assert.equal(added.mode, 'casiers'); assert.equal(added.sel, 'C5'); assert.deepEqual(added.rack, { style: 'caisses', nom: name });
     assert.deepEqual(await stored('cave-config-v5'), DEFAULT, 'pas encore enregistré');
     await page.reloadBy(() => document.getElementById('layoutDone').click());

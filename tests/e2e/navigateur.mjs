@@ -45,7 +45,8 @@ class Page {
       // Aucune attente sans fin : un Chrome qui ne répond plus fait échouer le test, il ne le bloque pas
       const timer = setTimeout(() => { this.pending.delete(id); reject(new Error(`${method} : pas de réponse en ${TIMEOUT / 1000} s`)); }, TIMEOUT);
       this.pending.set(id, { resolve: (v) => { clearTimeout(timer); resolve(v); }, reject: (e) => { clearTimeout(timer); reject(e); }, method });
-      this.ws.send(JSON.stringify({ id, method, params, ...(sessionId ? { sessionId } : {}) }));
+      try { this.ws.send(JSON.stringify({ id, method, params, ...(sessionId ? { sessionId } : {}) })); }
+      catch (e) { this.pending.delete(id); clearTimeout(timer); reject(e); }   // connexion déjà fermée : on échoue tout de suite
     });
   }
   /** Ce qui attend en ce moment (pour dire où un test s'est figé). */
@@ -117,7 +118,7 @@ export async function launch(chromePath) {
   try {
     const wsUrl = await new Promise((resolve, reject) => {
       const timer = setTimeout(() => reject(new Error('Chrome n\'a pas démarré')), 30000); let buf = '';
-      proc.stderr.on('data', (d) => { buf += d; const m = /DevTools listening on (ws:\/\/\S+)/.exec(buf); if (m) { clearTimeout(timer); resolve(m[1]); } });
+      proc.stderr.on('data', (d) => { buf = (buf + d).slice(-4000); const m = /DevTools listening on (ws:\/\/\S+)/.exec(buf); if (m) { clearTimeout(timer); resolve(m[1]); } });
       proc.on('exit', () => { clearTimeout(timer); reject(new Error('Chrome s\'est arrêté : ' + buf.slice(-300))); });
     });
     ws = new WebSocket(wsUrl); page = new Page(ws);
@@ -133,6 +134,6 @@ export async function launch(chromePath) {
   if (Number(process.env.E2E_CPU) > 1) await page.send('Emulation.setCPUThrottlingRate', { rate: Number(process.env.E2E_CPU) });
   const close = async () => { try { ws.close(); } catch { /* déjà fermé */ } await cleanup(); };
   // Chrome ne survit jamais à Node, même si un test plante ou est interrompu
-  process.once('exit', () => { try { proc.kill('SIGKILL'); } catch { /* déjà arrêté */ } });
+  process.once('exit', () => { try { proc.kill('SIGKILL'); } catch { /* déjà arrêté */ } try { rmSync(dir, { recursive: true, force: true }); } catch { /* verrou */ } });
   return { page, close, kill: () => proc.kill('SIGKILL') };
 }
