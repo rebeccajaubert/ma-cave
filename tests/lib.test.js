@@ -16,14 +16,14 @@ test('slotId / parseId / isValidId', () => {
   assert.equal(slotId('G', 12, 4), 'G:12:4');
   assert.deepEqual(parseId('IG:0:5'), { k: 'IG', c: 0, r: 5, u: null });
   assert.ok(isValidId('D:3:2'));
-  for (const bad of ['ZZ:1:1', 'G:1', 'G:a:2', 'G:1:2:', '', null, 42]) assert.ok(!isValidId(bad), String(bad));
+  for (const bad of ['zz:1:1', 'G:1', 'G:a:2', 'G:1:2:', '', null, 42]) assert.ok(!isValidId(bad), String(bad));
 });
 
 test('normalizeConfig : valeurs par défaut et bornes selon le type de rangement', () => {
   assert.deepEqual(normalizeConfig(null), DEFAULT_CONFIG);
   const c = normalizeConfig({ nom: 'X', racks: { G: { style: 'caisses', cols: 999, rows: 0 }, D: { style: 'inconnu', cols: 3, rows: 2 } } });
   assert.equal(c.racks.G.style, 'caisses');
-  assert.equal(c.racks.G.cols, rackLimits('G', 'caisses').cols);          // borné : 8 m / 0,5 m = 16 caisses
+  assert.equal(c.racks.G.cols, rackLimits('caisses').cols);               // borné : 8 m / 0,5 m = 16 caisses
   assert.equal(c.racks.G.rows, DEFAULT_CONFIG.racks.G.rows);              // 0 invalide : valeur par défaut
   assert.equal(c.racks.D.style, 'alveoles');                              // type inconnu : alvéoles
   assert.deepEqual(c.racks.IG, DEFAULT_CONFIG.racks.IG);                  // casier absent : valeur par défaut
@@ -31,21 +31,21 @@ test('normalizeConfig : valeurs par défaut et bornes selon le type de rangement
 
 test('normalizeConfig : anciens formats v1 et v3', () => {
   const v3 = normalizeConfig({ nom: 'Cave', cols: 10, rowsMur: 4, rowsIlot: 7 });
-  assert.deepEqual(v3.racks.G, { style: 'alveoles', cols: 10, rows: 4 });
-  assert.deepEqual(v3.racks.ID, { style: 'alveoles', cols: 10, rows: 7 });
+  const kind = (r) => ({ style: r.style, cols: r.cols, rows: r.rows });
+  assert.deepEqual(kind(v3.racks.G), { style: 'alveoles', cols: 10, rows: 4 });
+  assert.deepEqual(kind(v3.racks.ID), { style: 'alveoles', cols: 10, rows: 7 });
   const v1 = normalizeConfig({ nom: 'La Cave de Papa', racks: { G: { cols: 12, rows: 5 }, IG: { cols: 8, rows: 6 } } });
   assert.equal(v1.nom, DEFAULT_CONFIG.nom);
-  assert.deepEqual(v1.racks.IG, { style: 'alveoles', cols: 8, rows: 6 });
+  assert.deepEqual(kind(v1.racks.IG), { style: 'alveoles', cols: 8, rows: 6 });
 });
 
-test('rackLimits : les murs sont moins hauts que l\'îlot', () => {
-  assert.deepEqual(rackLimits('G', 'alveoles'), { cols: 40, rows: 10 });
-  assert.deepEqual(rackLimits('IG', 'alveoles'), { cols: 40, rows: 12 });
-  assert.deepEqual(rackLimits('D', 'caisses'), { cols: 16, rows: 5 });
-  assert.deepEqual(rackLimits('D', 'metal'), { cols: 88, rows: 18 });
+test('rackLimits : 8 m de long et 2,40 m de haut au plus, pour tous les casiers', () => {
+  assert.deepEqual(rackLimits('alveoles'), { cols: 40, rows: 12 });
+  assert.deepEqual(rackLimits('caisses'), { cols: 16, rows: 7 });
+  assert.deepEqual(rackLimits('metal'), { cols: 88, rows: 21 });
   for (const k of Object.keys(STYLES)) assert.ok(STYLES[k].defaut >= 1 && STYLES[k].lieu, k);
   for (const k of ['G', 'IG', 'ID', 'D']) {   // la configuration par défaut respecte les limites
-    const r = DEFAULT_CONFIG.racks[k], lim = rackLimits(k, r.style);
+    const r = DEFAULT_CONFIG.racks[k], lim = rackLimits(r.style);
     assert.ok(r.cols <= lim.cols && r.rows <= lim.rows, k);
   }
 });

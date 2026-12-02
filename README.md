@@ -8,7 +8,8 @@ Application web installable (PWA) : pas d'App Store, pas de compte, gratuite. Le
 
 ## Fonctionnalités
 
-- **Vue d'ensemble** de la cave façon plan d'architecte, puis **casiers de face** (boutons en bas : murs gauche/droit, îlot gauche/droit).
+- **Vue d'ensemble** de la cave façon plan d'architecte, puis **casiers de face** (boutons en bas, un par casier ; à partir de 5 casiers, « Casiers ▴ » ouvre leur liste).
+- **Cave sur mesure** : largeur, longueur et hauteur sous la voûte ; casiers ajoutés, retirés, nommés, déplacés et tournés sur la maquette (voir « Rangement »).
 - **Fiche de bouteille** : nom, couleur, millésime, appellation, région, cépage, prix, note, « à boire jusqu'en », commentaire, photo de l'étiquette.
 - **Quatre types de rangement**, réglables casier par casier : cases maçonnées, casiers métalliques, alvéoles, caisses (voir « Rangement »).
 - **Cases maçonnées en pile** : toucher une case la montre en grand avec son contenu (« 6 × Château Margaux 2015 »). Chaque bouteille a sa fiche et sa place : la pile part du coin en bas à droite, une bouteille ajoutée va en haut, une bouteille retirée fait descendre celles du dessus. **« Déplacer cette case »** emmène tout son contenu, dans le même ordre, vers une autre case : directement si elle est vide, sinon au choix « Empiler » (par-dessus, s'il y a la place) ou « Échanger les deux cases » ; « Annuler » remet tout comme avant.
@@ -40,9 +41,15 @@ Les toutes premières versions (avant 0.3.1) n'ont pas ce bouton et peuvent rest
 
 ## Rangement
 
-Chaque casier (mur gauche, îlot gauche, îlot droit, mur droit) a un **type de rangement**, un nombre de **colonnes** (depuis l'entrée) et de **rangées** (depuis le bas) : menu → *Rangement de la cave*. Chaque casier a donc sa propre taille (affichée en mètres pendant le réglage) : l'îlot peut être plus court ou plus long que les murs, et les murs différents entre eux. L'îlot est fait de deux casiers dos à dos, chacun avec sa propre taille.
+Chaque casier a un **nom**, un **type de rangement**, un nombre de **colonnes** et de **rangées** (depuis le bas) : menu → *Rangement de la cave*. Chaque casier a donc sa propre taille (affichée en mètres pendant le réglage). Par défaut, la cave de Verdelot : mur gauche, îlot (deux casiers dos à dos), mur droit. **+ Ajouter un casier** (12 au plus) le pose à la première place libre puis ouvre la maquette pour le placer ; **Retirer ce casier** est refusé tant qu'il contient une bouteille (« Voir ces bouteilles », « Vider le casier »), et « Annuler » est proposé après le retrait d'un casier vide. Un nom vide garde, pour les quatre casiers d'origine, leur nom automatique.
 
-**Disposition** (même écran, en haut) : texte écrit au sol devant l'entrée (c'est aussi le nom de la cave, « La Cave de Verdelot » par défaut), et bouton **Changer la disposition** : un petit menu *L'entrée* / *Les murs* / *L'îlot* ouvre la maquette avec seulement les boutons utiles. Entrée devant ou au fond ; mur gauche ou droit, tout l'îlot ou un seul de ses côtés, déplacés ▲ ▼ le long de la cave (par 10 cm, jusqu'à 4 m de chaque côté) et ◀ ▶ de côté (un mur ne recule pas dans la voûte, 60 cm de passage gardés, les côtés de l'îlot ne se chevauchent pas). Chaque appui se voit tout de suite ; *Enregistrer* écrit tout le réglage d'un coup puis recharge, *Annuler* remet tout comme avant (rien n'est écrit pendant le réglage). La cave s'allonge pour contenir les casiers. Les fiches restent attachées à leur casier, à leur colonne et à leur rangée : déplacer un casier le déplace avec ses bouteilles. La colonne 1 est toujours la plus proche de l'entrée ; seul le numéro affiché change quand l'entrée change de bout. De même, gauche et droite se disent pour qui entre : entrée au fond, les noms des casiers (maquette, barre du bas, fiches, réglage) s'échangent, mais chaque fiche garde la clé de son casier (`G`, `IG`, `ID`, `D`). Réglage : `entree`, et `x` / `z` de chaque casier dans `cave-config-v4` (`normalizeConfig`, `js/lib.js`).
+**Disposition** (même écran, en haut) : texte écrit au sol devant l'entrée (c'est aussi le nom de la cave, « La Cave de Verdelot » par défaut), et bouton **Changer la disposition** : un petit menu *L'entrée* / *Les dimensions* / *Les casiers* ouvre la maquette avec seulement les boutons utiles. Chaque appui se voit tout de suite ; *Enregistrer* écrit tout le réglage d'un coup puis recharge, *Annuler* remet tout comme avant (rien n'est écrit pendant le réglage).
+- **L'entrée** : devant ou au fond.
+- **Les dimensions** : largeur, longueur, hauteur sous le haut de la voûte (− / + par 10 cm, ou valeur tapée). Un casier qui touche un mur le suit ; quand la longueur change, seul le mur du fond bouge. La voûte (petit mur droit puis demi-ellipse) reste un demi-cercle quand la hauteur le permet, et s'aplatit pour une cave basse.
+- **Les casiers** : toucher un casier (ou « Choisir dans la liste »), puis ▲ ▼ ◀ ▶ (10 cm, dits pour qui entre) et **↻ Tourner** (quart de tour : le long de la cave ou en travers ; un casier tourné qui dépasse revient entre les murs). Deux casiers dos à dos (l'îlot) : « Avec celui de derrière » les déplace ensemble.
+- **Limites** (`layoutProblems`, `js/lib.js`) : un casier reste dans la cave, ne chevauche pas un autre, garde 60 cm de passage devant lui (deux casiers peuvent se rejoindre en coin, sur 40 cm), ne bouche pas l'entrée (1 m × 60 cm) et ne touche pas la voûte. Un pas qui créerait ou aggraverait un problème est refusé avec un message qui nomme le casier ; un réglage ancien qui dépasse déjà peut être réparé.
+
+Les fiches restent attachées à leur casier, à leur colonne et à leur rangée : déplacer ou tourner un casier le déplace avec ses bouteilles. La colonne 1 est la plus proche de l'entrée (casier en long) ou la plus à gauche pour qui regarde le casier (en travers) ; seul le numéro affiché change. Gauche et droite se disent pour qui entre : entrée au fond, les noms automatiques des casiers d'origine s'échangent, mais chaque fiche garde la clé de son casier. Réglage : `cave-config-v5` (`cave` : dimensions ; pour chaque casier `px`, `pz` : centre de sa face, `dir` : où regarde la face, `flip` : bout de la colonne 1, `nom` ; `prochain` : numéro du prochain casier). Les anciens réglages (`cave-config-v4`…) sont relus et convertis par `normalizeConfig`, jamais réécrits : une version précédente remise en ligne retrouve le sien.
 
 | Type | Un emplacement = | Disposition | Quantité par défaut |
 |---|---|---|---|
@@ -97,7 +104,8 @@ Le script affiche ce que chaque source apporte. Relire un échantillon des liste
 ## Données et confidentialité
 
 - Les fiches sont dans **IndexedDB** (navigateur de l'appareil). Supprimer l'icône ou effacer les données du site les efface : faire une **sauvegarde** (menu → *Sauvegarder mes données*) de temps en temps ; l'app le rappelle si la dernière date de plus d'un mois (au plus une fois par semaine).
-- Une mise à jour ne touche pas aux fiches. Au premier lancement d'une nouvelle version, l'app copie d'abord fiches et rangement dans une base à part (`cave-a-vin-copies`, les 4 plus récentes) ; si la copie échoue, elle ne transforme pas les fiches. Restaurer (fichier ou copie) copie aussi l'état actuel avant de le remplacer.
+- Une mise à jour ne touche pas aux fiches. **À savoir** : une sauvegarde faite avec des casiers ajoutés (`C5`…) et restaurée dans une version d'avant l'éditeur de cave perdrait les bouteilles de ces casiers (l'ancienne version ne connaît que `G`, `IG`, `ID`, `D`).
+- Au premier lancement d'une nouvelle version, l'app copie d'abord fiches et rangement dans une base à part (`cave-a-vin-copies`, les 4 plus récentes) ; si la copie échoue, elle ne transforme pas les fiches. Restaurer (fichier ou copie) copie aussi l'état actuel avant de le remplacer.
 - Au démarrage, l'app demande à l'iPhone de ne pas vider son stockage pour faire de la place (`navigator.storage.persist()`) ; la réponse est affichée dans *Réglages* (et dans le menu si elle est « non »).
 - Chaque ajout, modification ou suppression est écrit immédiatement sur l'appareil.
 - Rien n'est envoyé en ligne, sauf la photo d'étiquette ou l'enregistrement de la voix, quand on utilise la lecture automatique.
@@ -107,7 +115,9 @@ Le script affiche ce que chaque source apporte. Relire un échantillon des liste
 Pas de build : des fichiers statiques et des modules ES natifs.
 
 ```bash
-npm test          # tests automatiques (Node ≥ 20, sans dépendance)
+npm test          # tests automatiques de la logique (Node ≥ 20, sans dépendance)
+npm run test:e2e  # tests de bout en bout dans un vrai Chrome sans écran, au format iPhone (Node ≥ 22 ; Chrome ou Chromium, sinon variable CHROME_BIN)
+                  # variables : E2E_REQUIRED=1 (pas de Chrome = échec, au lieu de tests sautés), E2E_WATCHDOG_MS (arrêt global, 8 min par défaut), E2E_CPU=4 (processeur 4 fois plus lent)
 npm run serve     # serveur local sur http://localhost:8765  (ou : python3 -m http.server 8765)
 ```
 
@@ -121,8 +131,8 @@ Ajouter `?debug` à l'adresse expose `window.__cave` pour les tests dans le navi
 | Fichier | Rôle |
 |---|---|
 | `index.html`, `css/style.css` | Page, interface (conçue pour un public peu à l'aise avec le numérique : gros boutons, textes clairs) |
-| `js/` | Le code de l'application, en modules (carte complète en tête de `js/util.js`) : `app.js` (démarrage), `util.js` (outils, dialogues), `data.js` (réglage, fiches), `scene.js` (scène 3D), `touch.js` (gestes), `cases.js` (piles des cases), `sheet.js` (fiche du bas, formulaire), `autofill.js` (photo et voix), `corrections.js` (correction des noms), `search.js` (recherche), `menu.js` (menu, réglages, aides), `undo.js` (« Annuler »), `updates.js` (mises à jour), `backup.js` (sauvegardes), `demo.js` (exemples) |
-| `js/lib.js` | Fonctions pures (échappement HTML, identifiants, dimensions, quantités, suggestions ; pile des cases maçonnées, places en quinconce, séparations ; copies de sécurité et rappel de sauvegarde) |
+| `js/` | Le code de l'application, en modules (carte complète en tête de `js/util.js`) : `app.js` (démarrage), `util.js` (outils, dialogues), `data.js` (réglage, fiches), `scene.js` (scène 3D), `touch.js` (gestes), `cases.js` (piles des cases), `sheet.js` (fiche du bas, formulaire), `autofill.js` (photo et voix), `corrections.js` (correction des noms), `search.js` (recherche), `menu.js` (menu, réglages, aides), `layout.js` (« Changer la disposition » : entrée, dimensions, casiers), `undo.js` (« Annuler »), `updates.js` (mises à jour), `backup.js` (sauvegardes), `demo.js` (exemples) |
+| `js/lib.js` | Fonctions pures (échappement HTML, identifiants, réglage et sa conversion, géométrie de la cave et limites, déplacer / tourner / place libre, quantités, suggestions ; pile des cases maçonnées, places en quinconce, séparations ; copies de sécurité et rappel de sauvegarde) |
 | `js/db.js` | Stockage local IndexedDB (fiches, et copies de sécurité dans une base à part) |
 | `js/corrections.js` | Correction des noms : lignes sous les champs de la fiche, mémoire des corrections (`localStorage`) |
 | `js/vocab.js` | Dictionnaire de départ (généré par `scripts/build-vocab.mjs`, voir « Dictionnaire de départ ») |
@@ -131,13 +141,13 @@ Ajouter `?debug` à l'adresse expose `window.__cave` pour les tests dans le navi
 | `version.js` | Numéro de version, source unique |
 | `sw.js`, `manifest.webmanifest`, `icons/` | Mode hors-ligne et installation iPhone |
 | `vendor/` | Three.js (copie locale, licence MIT) |
-| `tests/` | Tests `node --test` (dont `correction.test.js` et `vocab.test.js` pour la correction des noms) |
+| `tests/` | Tests `node --test` : la logique pure (`tests/*.test.js`, `npm test`, dont `correction.test.js` et `vocab.test.js` pour la correction des noms) et, dans `tests/e2e/`, des scénarios dans Chrome sans écran (`npm run test:e2e`) : démarrage depuis un réglage v4, casiers tournés, éditeur de disposition, ajout / retrait de casier, sauvegarde et restauration. Ils pilotent Chrome par le protocole DevTools, sans dépendance. |
 | `app.js`, `lib.js`, `db.js`, `scan.js`, `style.css` (racine) | Relais provisoires vers `js/` et `css/` : un téléphone encore en 1.0.0 en a besoin pour se mettre à jour. À supprimer dans une version suivante |
-| `.github/workflows/tests.yml` | Tests automatiques sur GitHub (`npm test` à chaque envoi et demande de fusion) |
+| `.github/workflows/tests.yml` | Tests automatiques sur GitHub (`npm test` et `npm run test:e2e` à chaque envoi et demande de fusion) |
 | `.github/workflows/deploy.yml` | Mise en ligne d'une version à la création de sa Release (ou d'une version précédente, à la main) |
 | `.claude/` | Agent de relecture de code et automatisations (voir plus bas) |
 
-Un emplacement s'identifie par `casier:colonne:rangée` (ex. `G:12:4`), colonnes comptées depuis l'entrée, rangées depuis le bas. Casiers : `G` mur gauche, `IG`/`ID` îlot gauche/droit, `D` mur droit. Dans une case maçonnée, chaque bouteille a son identifiant stable `casier:colonne:rangée:suffixe` et un champ `pile` (son rang dans la pile, 0 = coin en bas à droite) ; les tailles réglées des colonnes et rangées sont dans le réglage (`colW`, `rowH`, en mètres).
+Un emplacement s'identifie par `casier:colonne:rangée` (ex. `G:12:4`), colonnes comptées depuis l'entrée, rangées depuis le bas. Casiers : `G` mur gauche, `IG`/`ID` îlot gauche/droit, `D` mur droit (casiers d'origine), puis `C5`, `C6`… pour les casiers ajoutés (une clé n'est jamais réutilisée). Dans une case maçonnée, chaque bouteille a son identifiant stable `casier:colonne:rangée:suffixe` et un champ `pile` (son rang dans la pile, 0 = coin en bas à droite) ; les tailles réglées des colonnes et rangées sont dans le réglage (`colW`, `rowH`, en mètres).
 
 ## Déploiement
 

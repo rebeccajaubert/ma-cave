@@ -1,14 +1,15 @@
 // Fiche du bas : sélection d'un emplacement, fiche d'une bouteille ou d'une case, formulaire, actions, modes « copie » et « déplacer ».
-import { forget, forgetQuestion, memoryRows, slotId, parseId, caseIdOf, qty, BOTTLE_D, pileOf, moveCase, undoMoveCase, norm, esc, suggestions, findKnownWine, inheritableFields, clamp, placeLost, undoPlaceLost, realRecordCount, totalBottles, RACK_ORDER, normalizeConfig, CONFIG_REV } from './lib.js';
+import { forget, forgetQuestion, memoryRows, slotId, parseId, caseIdOf, qty, BOTTLE_D, pileOf, moveCase, undoMoveCase, norm, esc, suggestions, findKnownWine, inheritableFields, clamp, placeLost, undoPlaceLost, realRecordCount, totalBottles, normalizeConfig, stepProblem, problemText, newRackKey, findFreeSpot } from './lib.js';
 import { getApiKey, cleanApiKey, setApiKey, clearApiKey } from './scan.js';
 import { checkScanKey, markHand, runScan, runVoice, showCorrectionsList, showScanSettings, showVoiceZone, startVoice, stopVoice, voice } from './autofill.js';
 import { exportData, restoreCopy, showCopies } from './backup.js';
 import { correctionDraft, correctionSnapshot, getMemory, learnFromSave, restoreCorrections, saveMemory } from './corrections.js';
 import { WINE_FIELDS, addToCase, capacityOf, isCasesRack, locText, removeBottles, styleOf, wineOf } from './cases.js';
-import { CONFIG_KEY, DEV, TYPES, allBottles, bottleAt, colNo, config, deleteRecord, rackName, persistBatch, records, saveRecord, saved, typeOf } from './data.js';
+import { DEV, TYPES, allBottles, bottleAt, colNo, config, deleteRecord, rackName, persistBatch, records, saveRecord, saved, typeOf, writeConfig } from './data.js';
 import { clearDemo, seedDemo } from './demo.js';
-import { clearPart, confirmConfigChange, pickStyle, showConfig, showLayoutMenu, showInstall, showInventory, showMenu, showRackTools, showSettings, showSoon, showWelcome, stepTool } from './menu.js';
-import { BOTTLE_OUT, adjust, bottleLocal, caseLocal, clampView, dFor, dMax, focusCase, focusSlot, hideHero, highlighted, inRack, presentBottle, racks, rebuildBottles, restV, rk, selRing, setHighlight, setPicked, showRack, slotWorld, startAdjust, startLayout, view, viewW } from './scene.js';
+import { clearPart, confirmConfigChange, pickStyle, removeRack, showAddRack, showConfig, showLayoutMenu, showInstall, showInventory, showMenu, showRackTools, showSettings, showSoon, showWelcome, stepTool } from './menu.js';
+import { BOTTLE_OUT, adjust, bottleLocal, caseLocal, clampView, dFor, dMax, focusCase, focusSlot, hideHero, highlighted, inRack, presentBottle, racks, rebuildBottles, restV, rk, selRing, setHighlight, setPicked, showRack, slotWorld, startAdjust, view, viewW } from './scene.js';
+import { startLayout } from './layout.js';
 import { runSearch } from './search.js';
 import { pick } from './touch.js';
 import { offerUndo, offerUndoAction } from './undo.js';
@@ -377,13 +378,13 @@ $('sheetBody').addEventListener('click', async (e) => {
   else if (act === 'inventory') showInventory();
   else if (act === 'config') showConfig();
   else if (act === 'layout') {
-    // Changements de cet écran pas encore appliqués (texte au sol, types, dimensions) : on prévient avant de les perdre
-    const f = $('configForm'), changed = f && ((f.elements.nom.value.trim() || config.nom) !== config.nom
-      || RACK_ORDER.some((k) => ['style', 'cols', 'rows'].some((x) => String(f.elements[`${k}_${x}`]?.value ?? '') !== String(rk[k][x]))));
-    if (changed && !await ask('Vos changements de cet écran (texte au sol, rangement des casiers) ne sont pas encore appliqués. Les abandonner pour changer la disposition ?', 'Les abandonner', 'Rester ici')) return;
+    if (!await leaveConfigForm('changer la disposition')) return;
     endMode(); showLayoutMenu();
   }
-  else if (act === 'layout-entree' || act === 'layout-murs' || act === 'layout-ilot') { closeSheet(); startLayout(act.slice(7)); }
+  else if (act === 'rack-add') { if (await leaveConfigForm('ajouter un casier')) showAddRack(); }
+  else if (act === 'rack-remove') { const k = e.target.closest('[data-rack]')?.dataset.rack; if (await leaveConfigForm('retirer un casier')) await removeRack(k); }
+  else if (act === 'open-rack') { const k = e.target.closest('[data-rack]')?.dataset.rack; if (racks[k]) { closeSheet(); showRack(k); } }
+  else if (act === 'layout-entree' || act === 'layout-dimensions' || act === 'layout-casiers') { closeSheet(); startLayout(act.slice(7)); }
   else if (act === 'export') exportData();
   else if (act === 'import') $('importInput').click();
   else if (act === 'snapshots') showCopies();
@@ -462,14 +463,42 @@ $('sheetBody').addEventListener('submit', async (e) => {
   } else if (e.target.id === 'configForm') {
     const d = Object.fromEntries(new FormData(e.target).entries()), racksIn = {};
     // On garde les séparations réglées à la main (normalizeConfig les ajuste au nouveau nombre de colonnes et rangées)
-    for (const k of RACK_ORDER) racksIn[k] = { style: d[`${k}_style`], cols: d[`${k}_cols`], rows: d[`${k}_rows`], colW: rk[k].colW, rowH: rk[k].rowH, z: rk[k].z, x: rk[k].x };
-    // La disposition (entrée, îlot, position des casiers) se règle sur la maquette : on garde celle enregistrée
-    const next = normalizeConfig({ nom: (d.nom || '').trim(), rev: CONFIG_REV, entree: config.entree, racks: racksIn });   // rev : valeurs choisies à l'instant, aucune conversion
+    for (const k of Object.keys(rk)) racksIn[k] = { ...rk[k], style: d[`${k}_style`], cols: d[`${k}_cols`], rows: d[`${k}_rows`], nom: d[`${k}_nom`] ?? rk[k].nom };
+    // La disposition (entrée, dimensions, position des casiers) se règle sur la maquette : on garde celle enregistrée
+    const next = normalizeConfig({ ...config, nom: (d.nom || '').trim(), racks: racksIn });   // révision actuelle : valeurs choisies à l'instant, aucune conversion
+    // Un casier agrandi qui ne tient plus (cave trop petite, autre casier, passage, voûte) : refusé, rien n'est écrit
+    const p = stepProblem(config, next);
+    if (p) {
+      if (await choose(`${problemText(p, next)}. Agrandissez la cave ou déplacez le casier (« Changer la disposition »).`, { ok: 'Changer la disposition', cancel: 'Retour' }) === 'ok') { endMode(); showLayoutMenu(); }
+      return;
+    }
     if (!await confirmConfigChange(next)) return;
-    try { localStorage.setItem(CONFIG_KEY, JSON.stringify(next)); } catch { return toast('Impossible d\'enregistrer le réglage sur cet appareil (stockage bloqué)'); }
+    try { writeConfig(next); } catch { return toast('Impossible d\'enregistrer le réglage sur cet appareil (stockage bloqué)'); }
     location.reload();
+  } else if (e.target.id === 'rackAddForm') {
+    // Nouveau casier : posé à la première place libre, dans la copie de travail de l'éditeur (rien n'est écrit avant « Enregistrer »)
+    const d = Object.fromEntries(new FormData(e.target).entries()), key = newRackKey(config, [...records.keys()]);
+    const rack = normalizeConfig({ ...config, racks: { [key]: { style: d.NEW_style, cols: d.NEW_cols, rows: d.NEW_rows, nom: d.NEW_nom, px: 0, pz: 0, dir: '+x', flip: false } } }).racks[key];
+    const spot = findFreeSpot(config, rack, key);
+    if (!spot) {
+      if (await choose('Pas de place libre pour ce casier. Agrandissez la cave ou déplacez un casier (« Changer la disposition »), ou choisissez un casier plus petit.', { ok: 'Changer la disposition', cancel: 'Retour' }) === 'ok') showLayoutMenu();
+      return;
+    }
+    closeSheet(); endMode(); startLayout('casiers', { add: { key, rack: { ...rack, ...spot } } });
   }
 });
+/**
+ * Avant de quitter l'écran « Rangement de la cave » pour une autre action : s'il contient des changements pas encore
+ * appliqués (texte au sol, noms, types, dimensions), on demande avant de les perdre.
+ * @returns {Promise<boolean>} true : on peut continuer
+ */
+async function leaveConfigForm(what) {
+  const f = $('configForm'); if (!f) return true;
+  const changed = (f.elements.nom.value.trim() || config.nom) !== config.nom
+    || Object.keys(rk).some((k) => ['style', 'cols', 'rows'].some((x) => String(f.elements[`${k}_${x}`]?.value ?? '') !== String(rk[k][x]))
+      || (f.elements[`${k}_nom`]?.value ?? '').trim() !== (rk[k].nom || ''));
+  return !changed || ask(`Vos changements de cet écran (texte au sol, casiers) ne sont pas encore appliqués. Les abandonner pour ${what} ?`, 'Les abandonner', 'Rester ici');
+}
 
 /**
  * Formulaire dans une case maçonnée. Nouvelle saisie (`id` = la case) : N bouteilles en haut de la pile.

@@ -1,12 +1,14 @@
 // Point d'entrée : démarrage de l'application (lecture des fiches, migrations, protections, premier affichage).
 import { openStore } from './db.js';
-import { lastLaunchedVersion, needsSnapshot, realRecordCount, DAY_MS, shouldResetDemoToVerdelot, DEFAULT_CONFIG, needsLegacyConfig, LEGACY_CONFIG, backupReminderDue, isNewerVersion } from './lib.js';
+import { lastLaunchedVersion, needsSnapshot, realRecordCount, DAY_MS, shouldResetDemoToVerdelot, DEFAULT_CONFIG, needsLegacyConfig, LEGACY_CONFIG, backupReminderDue, isNewerVersion, readStoredConfig } from './lib.js';
 import { BACKUP_KEY, REMINDER_KEY, VERSION_KEY, copiesInfo, exportData, loadCopiesInfo, lsGet, lsSet, setStorageProtected, takeCopy } from './backup.js';
-import { CONFIG_KEY, DEV, config, deleteRecord, persist, records, saveRecord, setStore, store } from './data.js';
+import { DEV, UNDO_CONFIG_KEY, config, deleteRecord, persist, records, saveRecord, setStore, store, writeConfig } from './data.js';
 import { clearDemo, seedDemo, upgradeCases } from './demo.js';
+import './layout.js';   // éditeur de la disposition (s'abonne aux boutons de son bandeau)
 import { showWelcome } from './menu.js';
 import { applyVisibility, camera, frame, hero, heroAnim, last, rebuildBottles, view } from './scene.js';
 import { selectSlot, tapSlot } from './sheet.js';
+import { offerUndoAction } from './undo.js';
 import { checkForUpdate } from './updates.js';
 import { APP_VERSION, ask, toast } from './util.js';
 
@@ -19,7 +21,8 @@ if (new URLSearchParams(location.search).has('debug')) window.__cave = { tapSlot
   } catch (e) { console.error(e); toast('Stockage indisponible : les fiches ne seront pas enregistrées'); }
   let hasStoredConfig = true, storedConfig = null;
   try {
-    const raw = localStorage.getItem(CONFIG_KEY) || localStorage.getItem('cave-config-v3') || localStorage.getItem('cave-config-v2');
+    // Toutes les clés comptent (v5, puis v4…) : un téléphone encore en v4 a bien un réglage, qu'il ne faut pas remplacer
+    const { raw } = readStoredConfig((k) => localStorage.getItem(k));
     hasStoredConfig = !!raw; storedConfig = raw ? JSON.parse(raw) : null;
   } catch { /* stockage bloqué ou réglage illisible */ }
   const all = [...records.values()];
@@ -45,7 +48,7 @@ if (new URLSearchParams(location.search).has('debug')) window.__cave = { tapSlot
     // Réglage d'abord : si le stockage est bloqué, on ne supprime rien.
     let configSaved = false;
     try {
-      localStorage.setItem(CONFIG_KEY, JSON.stringify({ ...DEFAULT_CONFIG, nom: config.nom }));
+      writeConfig({ ...DEFAULT_CONFIG, nom: config.nom });
       localStorage.removeItem('cave-demo');
       configSaved = true;
     } catch { /* stockage bloqué : on continue avec ce qu'on a */ }
@@ -53,11 +56,11 @@ if (new URLSearchParams(location.search).has('debug')) window.__cave = { tapSlot
   }
   if (needsLegacyConfig(hasStoredConfig, realRecordCount(all))) {
     // Fiches créées avec la 0.2.0 (alvéoles partout) : on garde ce rangement pour qu'elles restent à leur place.
-    try { localStorage.setItem(CONFIG_KEY, JSON.stringify(LEGACY_CONFIG)); location.reload(); return; } catch { /* on continue avec le réglage par défaut */ }
+    try { writeConfig(LEGACY_CONFIG); location.reload(); return; } catch { /* on continue avec le réglage par défaut */ }
   } else if (!hasStoredConfig && store) {   // sans base lisible, on ne peut pas savoir s'il y a des fiches : on n'écrit rien
     // Première installation : on enregistre tout de suite le réglage utilisé, sinon le lancement suivant
     // (avec des fiches, mais toujours sans réglage) croirait à un appareil de la 0.2.0.
-    try { localStorage.setItem(CONFIG_KEY, JSON.stringify(config)); } catch { /* stockage bloqué : rien à faire */ }
+    try { writeConfig(config); } catch { /* stockage bloqué : rien à faire */ }
   }
   // Téléphone d'un utilisateur : jamais de bouteilles d'exemple. Celles laissées par une ancienne version sont
   // retirées (seulement les fiches marquées « exemple » : une fiche modifiée par l'utilisateur n'en est plus une).
@@ -70,6 +73,9 @@ if (new URLSearchParams(location.search).has('debug')) window.__cave = { tapSlot
   let demoDone = true; try { demoDone = !!localStorage.getItem('cave-demo'); } catch { /* stockage bloqué */ }
   if (store && DEV && !records.size && !demoDone) { try { localStorage.setItem('cave-demo', '1'); localStorage.setItem('cave-demo-v4', '1'); } catch { /* idem */ } await seedDemo().catch(console.error); }
   rebuildBottles(); applyVisibility(); requestAnimationFrame(frame);
+  // Casier retiré juste avant ce rechargement : « Annuler » remet l'ancien réglage (gardé le temps de la séance)
+  let undoCfg = null; try { undoCfg = JSON.parse(sessionStorage.getItem(UNDO_CONFIG_KEY) || 'null'); sessionStorage.removeItem(UNDO_CONFIG_KEY); } catch { /* sans stockage */ }
+  if (undoCfg?.previous) offerUndoAction(undoCfg.label || 'Casier retiré', () => { writeConfig(undoCfg.previous); location.reload(); });
   let welcomed = false; try { welcomed = !!localStorage.getItem('cave-bienvenue'); } catch { /* stockage bloqué */ }
   if (!welcomed) showWelcome();
   else if (copyOk && backupReminderDue({ now: Date.now(), lastBackup: lsGet(BACKUP_KEY), lastReminder: lsGet(REMINDER_KEY), realCount: realRecordCount([...records.values()]) })) {

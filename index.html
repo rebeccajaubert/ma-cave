@@ -36,10 +36,13 @@
   <div class="bannerRow"><button id="adjustCancel">Annuler</button><button id="adjustDone">Terminé</button></div></div>
 <div id="layoutBar" hidden><span id="layoutText"></span>
   <div class="bannerRow" data-for="entree"><span class="lab">Entrée</span><button data-lentree="avant">Devant</button><button data-lentree="fond">Au fond</button></div>
-  <div class="bannerRow" data-for="murs"><button data-lside="G" data-lsel="G">Mur gauche</button><button data-lside="D" data-lsel="D">Mur droit</button></div>
-  <div class="bannerRow" data-for="ilot"><button data-lsel="ILOT">Tout l'îlot</button><button data-lside="IG" data-lsel="IG">Côté gauche</button><button data-lside="ID" data-lsel="ID">Côté droit</button></div>
-  <div class="bannerRow" data-for="murs ilot"><button data-lstep="z" data-dir="-1">▲ Loin de l'entrée</button><button data-lstep="z" data-dir="1">▼ Vers l'entrée</button></div>
-  <div class="bannerRow" data-for="murs ilot"><button data-lstep="x" data-dir="-1">◀ Gauche</button><button data-lstep="x" data-dir="1">Droite ▶</button></div>
+  <div class="bannerRow dimRow" data-for="dimensions"><span class="lab">Largeur</span><button data-ldim="largeur" data-dir="-1" aria-label="Moins large">−</button><input data-ldimval="largeur" inputmode="decimal" aria-label="Largeur en mètres"><button data-ldim="largeur" data-dir="1" aria-label="Plus large">+</button></div>
+  <div class="bannerRow dimRow" data-for="dimensions"><span class="lab">Longueur</span><button data-ldim="longueur" data-dir="-1" aria-label="Moins longue">−</button><input data-ldimval="longueur" inputmode="decimal" aria-label="Longueur en mètres"><button data-ldim="longueur" data-dir="1" aria-label="Plus longue">+</button></div>
+  <div class="bannerRow dimRow" data-for="dimensions"><span class="lab">Hauteur</span><button data-ldim="hauteur" data-dir="-1" aria-label="Moins haute">−</button><input data-ldimval="hauteur" inputmode="decimal" aria-label="Hauteur sous la voûte en mètres"><button data-ldim="hauteur" data-dir="1" aria-label="Plus haute">+</button></div>
+  <div class="bannerRow" data-for="casiers"><button data-llist>Choisir dans la liste</button><button data-lpair hidden>Avec celui de derrière</button></div>
+  <div class="bannerRow wrap" data-for="casiers" id="layoutRacks" hidden></div>
+  <div class="bannerRow" data-for="casiers"><button data-lstep="z" data-dir="-1">▲ Loin de l'entrée</button><button data-lstep="z" data-dir="1">▼ Vers l'entrée</button></div>
+  <div class="bannerRow" data-for="casiers"><button data-lstep="x" data-dir="-1">◀ Gauche</button><button data-lturn>↻ Tourner</button><button data-lstep="x" data-dir="1">Droite ▶</button></div>
 </div>
 <div id="layoutActions" hidden><button id="layoutCancel">Annuler</button><button id="layoutDone">Enregistrer</button></div>
 <div id="hint"></div>
@@ -47,10 +50,6 @@
 <div id="undo" hidden role="status"><span id="undoText"></span><button id="undoBtn">Annuler</button></div>
 <nav id="nav">
   <button data-view="overview">Vue<br>d'ensemble</button>
-  <button data-view="G">Mur<br>gauche</button>
-  <button data-view="IG">Îlot<br>gauche</button>
-  <button data-view="ID">Îlot<br>droit</button>
-  <button data-view="D">Mur<br>droit</button>
 </nav>
 <div id="toast" hidden></div>
 
@@ -66,7 +65,7 @@
 <input id="importInput" type="file" accept="application/json,.json" hidden>
 <!-- Le numéro ?v= change à chaque version (il doit être égal à APP_VERSION, un test le vérifie) :
      Safari ne peut ainsi jamais réutiliser une copie périmée d'un fichier après une mise à jour. -->
-<script type="importmap">{ "imports": { "./js/autofill.js": "./js/autofill.js?v=1.0.0", "./js/backup.js": "./js/backup.js?v=1.0.0", "./js/cases.js": "./js/cases.js?v=1.0.0", "./js/corrections.js": "./js/corrections.js?v=1.0.0", "./js/data.js": "./js/data.js?v=1.0.0", "./js/db.js": "./js/db.js?v=1.0.0", "./js/demo.js": "./js/demo.js?v=1.0.0", "./js/lib.js": "./js/lib.js?v=1.0.0", "./js/menu.js": "./js/menu.js?v=1.0.0", "./js/scan.js": "./js/scan.js?v=1.0.0", "./js/scene.js": "./js/scene.js?v=1.0.0", "./js/search.js": "./js/search.js?v=1.0.0", "./js/sheet.js": "./js/sheet.js?v=1.0.0", "./js/touch.js": "./js/touch.js?v=1.0.0", "./js/undo.js": "./js/undo.js?v=1.0.0", "./js/updates.js": "./js/updates.js?v=1.0.0", "./js/util.js": "./js/util.js?v=1.0.0", "./js/vocab.js": "./js/vocab.js?v=1.0.0" } }</script>
+<script type="importmap">{ "imports": { "./js/autofill.js": "./js/autofill.js?v=1.0.0", "./js/backup.js": "./js/backup.js?v=1.0.0", "./js/cases.js": "./js/cases.js?v=1.0.0", "./js/corrections.js": "./js/corrections.js?v=1.0.0", "./js/data.js": "./js/data.js?v=1.0.0", "./js/db.js": "./js/db.js?v=1.0.0", "./js/demo.js": "./js/demo.js?v=1.0.0", "./js/layout.js": "./js/layout.js?v=1.0.0", "./js/lib.js": "./js/lib.js?v=1.0.0", "./js/menu.js": "./js/menu.js?v=1.0.0", "./js/scan.js": "./js/scan.js?v=1.0.0", "./js/scene.js": "./js/scene.js?v=1.0.0", "./js/search.js": "./js/search.js?v=1.0.0", "./js/sheet.js": "./js/sheet.js?v=1.0.0", "./js/touch.js": "./js/touch.js?v=1.0.0", "./js/undo.js": "./js/undo.js?v=1.0.0", "./js/updates.js": "./js/updates.js?v=1.0.0", "./js/util.js": "./js/util.js?v=1.0.0", "./js/vocab.js": "./js/vocab.js?v=1.0.0" } }</script>
 <script src="version.js?v=1.0.0"></script>
 <script type="module" src="js/app.js?v=1.0.0"></script>
 </body>

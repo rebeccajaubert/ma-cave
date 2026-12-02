@@ -14,15 +14,20 @@ export const norm = (s) => String(s ?? '').toLowerCase().normalize('NFD').replac
 
 // ---------- Casiers et emplacements ----------
 
-/** Les quatre casiers : mur gauche, face gauche de l'îlot, face droite de l'îlot, mur droit. */
-export const RACK_ORDER = ['G', 'IG', 'ID', 'D'];
+/**
+ * Les quatre casiers d'origine (cave de Verdelot) : mur gauche, face gauche de l'îlot, face droite de l'îlot, mur droit.
+ * Depuis l'éditeur de cave, les casiers sont libres : ceux-ci gardent leur clé, un nouveau casier reçoit `C5`, `C6`…
+ */
+export const LEGACY_RACKS = ['G', 'IG', 'ID', 'D'];
+/** Clé d'un casier : une majuscule puis jusqu'à 5 majuscules ou chiffres (`G`, `IG`, `C12`). */
+export const RACK_KEY_RE = /^[A-Z][A-Z0-9]{0,5}$/;
 export const RACK_NAMES = { G: 'Mur gauche', IG: 'Îlot, côté gauche', ID: 'Îlot, côté droit', D: 'Mur droit' };
 
 /** Identifiant d'un emplacement : casier, colonne, rangée (comptées à partir de 0). Ex. « G:12:4 ». */
 export const slotId = (k, c, r) => `${k}:${c}:${r}`;
 /** Décompose un identifiant. `u` est le suffixe d'une bouteille de case maçonnée (`K:c:r:u`), sinon null. */
 export const parseId = (id) => { const [k, c, r, u] = id.split(':'); return { k, c: +c, r: +r, u: u ?? null }; };
-export const isValidId = (id) => typeof id === 'string' && /^(G|IG|ID|D):\d+:\d+(:[a-z0-9]+)?$/.test(id);
+export const isValidId = (id) => typeof id === 'string' && /^[A-Z][A-Z0-9]{0,5}:\d+:\d+(:[a-z0-9]+)?$/.test(id);
 /** Case (`K:c:r`) d'un identifiant d'emplacement ou de bouteille. */
 export const caseIdOf = (id) => id.split(':').slice(0, 3).join(':');
 /**
@@ -49,101 +54,188 @@ export const STYLES = {
   caisses: { nom: 'Caisses', aide: 'Caisses en bois empilées, plusieurs bouteilles par caisse.', w: 0.5, h: 0.34, defaut: 6, lieu: 'caisse' },
 };
 export const DEFAULT_STYLE = 'alveoles';
-const MAX_LENGTH = 8;                       // longueur maximale d'un casier (m)
-const MAX_HEIGHT = { mur: 2.0, ilot: 2.4 }; // hauteur maximale d'un casier mural et de l'îlot central (m)
+const MAX_LENGTH = 8;     // longueur maximale d'un casier (m)
+const MAX_HEIGHT = 2.4;   // hauteur maximale d'un casier (m) ; la voûte décide du reste (voir layoutProblems)
 
-/** Nombre maximal de colonnes et de rangées d'un casier selon son type de rangement. */
-export function rackLimits(key, style) {
+/** Nombre maximal de colonnes et de rangées d'un casier selon son type de rangement (8 m de long, 2,40 m de haut). */
+export function rackLimits(style) {
   const st = STYLES[style] || STYLES[DEFAULT_STYLE];
-  const maxH = key === 'IG' || key === 'ID' ? MAX_HEIGHT.ilot : MAX_HEIGHT.mur;
-  return { cols: Math.floor(MAX_LENGTH / st.w + 1e-9), rows: Math.floor(maxH / st.h + 1e-9) };
+  return { cols: Math.floor(MAX_LENGTH / st.w + 1e-9), rows: Math.floor(MAX_HEIGHT / st.h + 1e-9) };
 }
 
 // ---------- Dimensions de la cave ----------
 
 // Cave de Verdelot : en descendant, couloir de gauche en cases maçonnées, couloir de droite en casiers métalliques.
 /**
- * Révision du format de réglage. Un réglage enregistré avant la révision 2 (v0.3.4) qui a gardé l'ancien
- * casier métallique d'origine (36 × 12) passe à 15 rangées, la vraie hauteur à Verdelot.
+ * Révision du format de réglage. 2 (v0.3.4) : l'ancien casier métallique d'origine (36 × 12) passe à 15 rangées ;
+ * 3 (v0.4.0) : tailles de colonnes et de rangées réglables (colW / rowH) ; 4 (éditeur de cave) : dimensions de la cave
+ * et casiers libres, chacun avec la position absolue de sa face (`px`, `pz`), son orientation (`dir`) et le bout d'où
+ * partent ses colonnes (`flip`).
  */
-export const CONFIG_REV = 3;   // 3 (v0.4.0) : tailles de colonnes et de rangées réglables (colW / rowH) des cases maçonnées
+export const CONFIG_REV = 4;
+/** Clés du réglage sur l'appareil, de la plus récente à la plus ancienne (les anciennes sont relues, jamais réécrites). */
+export const CONFIG_KEYS = ['cave-config-v5', 'cave-config-v4', 'cave-config-v3', 'cave-config-v2'];
+/** Profondeur d'un casier (meuble derrière sa face), en mètres. */
+export const RACK_DEPTH = 0.4;
+/** Socle sous les casiers (m). */
+export const BASE = 0.12;
+/** Bornes des dimensions de la cave (m) : [minimum, maximum]. */
+export const CAVE_LIMITS = { largeur: [1.5, 10], longueur: [1.5, 30], hauteur: [1.6, 6] };
+/** Nombre maximal de casiers que l'on peut ajouter (un réglage qui en a plus est gardé tel quel). */
+export const MAX_RACKS = 12;
+/** Place d'origine des quatre casiers : abscisse de leur face (m), orientation, bout d'où partent les colonnes. */
+const LEGACY_PLACE = { G: [-2.2, '+x', false], IG: [-0.5, '-x', true], ID: [0.5, '+x', false], D: [2.2, '-x', true] };
+const DIRS = ['+x', '-x', '+z', '-z'];
+const cm = (v) => Math.round(v * 100) / 100 || 0;
+const ceilCm = (v) => Math.ceil(v * 100 - 1e-6) / 100;
 export const DEFAULT_CONFIG = {
   nom: 'La Cave de Verdelot',
   rev: CONFIG_REV,
-  entree: 'avant',   // côté de l'entrée : 'avant' (devant) ou 'fond'
+  entree: 'avant',   // côté de l'entrée : 'avant' (devant, z positif) ou 'fond'
+  prochain: 5,       // numéro du prochain casier ajouté (C5, C6…) : une clé n'est jamais réutilisée
+  cave: { largeur: 5.2, longueur: 6.6, hauteur: 3.34 },   // dimensions d'avant l'éditeur (voûte de 2,60 m de rayon)
   racks: {
-    G: { style: 'cases', cols: 6, rows: 5 }, IG: { style: 'cases', cols: 6, rows: 5 },
-    ID: { style: 'metal', cols: 36, rows: 15 }, D: { style: 'metal', cols: 36, rows: 15 },
+    G: { style: 'cases', cols: 6, rows: 5, px: -2.2, pz: 0, dir: '+x', flip: false },
+    IG: { style: 'cases', cols: 6, rows: 5, px: -0.5, pz: 0, dir: '-x', flip: true },
+    ID: { style: 'metal', cols: 36, rows: 15, px: 0.5, pz: 0, dir: '+x', flip: false },
+    D: { style: 'metal', cols: 36, rows: 15, px: 2.2, pz: 0, dir: '-x', flip: true },
   },
 };
 
-/**
- * Remet une configuration au format actuel ({ nom, racks: { G: { style, cols, rows }, … } }), dans les limites.
- * Accepte les anciens formats : v1 ({ racks } sans type), v3 ({ cols, rowsMur, rowsIlot }).
- */
-/** Décalage maximal d'un casier le long de la cave (m) ; ILOT_X_MAX ne sert plus qu'à lire l'ancien `ilotX` (version non publiée). */
+/** Décalage maximal d'un casier le long de la cave dans un ancien réglage (m) ; ILOT_X_MAX : ancien `ilotX`. */
 export const RACK_Z_MAX = 4, ILOT_X_MAX = 1.1;
-/** Décalage de côté maximal d'un casier (m) : borne grossière, les vraies limites sont celles de `layoutOk`. */
+/** Décalage de côté maximal d'un casier dans un ancien réglage (m). */
 export const RACK_X_MAX = 2.2;
 /** Décalage lu dans un réglage : un nombre, borné, arrondi au centimètre ; sinon 0. */
-const offset = (v, max) => { const n = Number(v); return Number.isFinite(n) ? Math.round(clamp(n, -max, max) * 100) / 100 || 0 : 0; };
+const offset = (v, max) => { const n = Number(v); return Number.isFinite(n) ? cm(clamp(n, -max, max)) : 0; };
 
-export function normalizeConfig(c) {
-  const out = JSON.parse(JSON.stringify(DEFAULT_CONFIG));   // copie profonde (structuredClone n'existe pas avant iOS 15.4)
-  if (!c || typeof c !== 'object') return out;
-  if (c.nom && c.nom !== 'La Cave de Papa') out.nom = String(c.nom).slice(0, 40);
-  // Disposition (v1.1) : côté de l'entrée et décalages ; absents d'un ancien réglage → la disposition d'avant.
-  out.entree = c.entree === 'fond' ? 'fond' : 'avant';
-  const src = {};
-  if (c.racks && typeof c.racks === 'object') Object.assign(src, c.racks);
-  else if (c.cols) for (const k of RACK_ORDER) src[k] = { cols: c.cols, rows: k === 'IG' || k === 'ID' ? c.rowsIlot : c.rowsMur };
-  const beforeRev2 = !(Number(c.rev) >= 2);
-  for (const k of RACK_ORDER) {
-    // Casier absent : réglage par défaut. Casier d'un ancien format (sans type) : c'étaient des alvéoles.
-    const r = src[k] || out.racks[k], style = STYLES[r.style] ? r.style : DEFAULT_STYLE, lim = rackLimits(k, style);
-    let rows = parseInt(r.rows) || out.racks[k].rows;
-    // Ancien casier métallique d'origine (36 × 12) : 15 rangées. Ajouter des rangées en haut ne déplace aucune fiche
-    // (les rangées se comptent depuis le bas).
-    if (beforeRev2 && style === 'metal' && parseInt(r.cols) === 36 && rows === 12) rows = 15;
-    out.racks[k] = {
-      style,
-      cols: clamp(parseInt(r.cols) || out.racks[k].cols, 1, lim.cols),
-      rows: clamp(rows, 1, lim.rows),
-    };
-    // Décalage le long de la cave (m), positif = vers le devant ; écrit seulement s'il existe (réglage inchangé sinon)
-    const z = offset(r.z, RACK_Z_MAX); if (z) out.racks[k].z = z;
-    // Décalage de côté (m, positif = vers le mur droit vu de devant). L'ancien `ilotX` (version non publiée, l'îlot
-    // en un seul bloc) est reporté sur les deux côtés de l'îlot qui n'ont pas encore leur propre décalage.
-    const island = k === 'IG' || k === 'ID';
-    let x = r.x !== undefined ? offset(r.x, RACK_X_MAX) : island ? offset(c.ilotX, ILOT_X_MAX) : 0;
-    if ((k === 'G' && x < 0) || (k === 'D' && x > 0)) x = 0;   // un mur ne recule jamais dans la voûte
-    if (x) out.racks[k].x = x;
-    // Cases maçonnées : largeur de chaque colonne et hauteur de chaque rangée (séparations réglées à la main).
-    if (style === 'cases') {
-      const st = STYLES.cases, fit = (arr, n, def) => Array.from({ length: n }, (_, i) => {
-        const v = Number(Array.isArray(arr) ? arr[i] : NaN);
-        return Number.isFinite(v) ? Math.round(clamp(v, CASE_MIN, CASE_MAX) * 100) / 100 : def;
-      });
-      if (Array.isArray(r.colW)) out.racks[k].colW = fit(r.colW, out.racks[k].cols, st.w);
-      if (Array.isArray(r.rowH)) out.racks[k].rowH = fit(r.rowH, out.racks[k].rows, st.h);
-    }
+/**
+ * Type, colonnes, rangées et séparations d'un casier, dans les limites de son type.
+ * @param {object} r casier lu
+ * @param {{cols: number, rows: number}} def valeurs si absentes ou illisibles
+ * @param {boolean} beforeRev2 ancien réglage d'avant la révision 2 (casier métallique 36 × 12 → 15 rangées)
+ */
+function rackBase(r, def, beforeRev2) {
+  const style = STYLES[r.style] ? r.style : DEFAULT_STYLE, lim = rackLimits(style);
+  let rows = parseInt(r.rows) || def.rows;
+  // Ancien casier métallique d'origine (36 × 12) : 15 rangées. Ajouter des rangées en haut ne déplace aucune fiche
+  // (les rangées se comptent depuis le bas).
+  if (beforeRev2 && style === 'metal' && parseInt(r.cols) === 36 && rows === 12) rows = 15;
+  const out = { style, cols: clamp(parseInt(r.cols) || def.cols, 1, lim.cols), rows: clamp(rows, 1, lim.rows) };
+  // Cases maçonnées : largeur de chaque colonne et hauteur de chaque rangée (séparations réglées à la main).
+  if (style === 'cases') {
+    const st = STYLES.cases, fit = (arr, n, d) => Array.from({ length: n }, (_, i) => {
+      const v = Number(Array.isArray(arr) ? arr[i] : NaN);
+      return Number.isFinite(v) ? cm(clamp(v, CASE_MIN, CASE_MAX)) : d;
+    });
+    if (Array.isArray(r.colW)) out.colW = fit(r.colW, out.cols, st.w);
+    if (Array.isArray(r.rowH)) out.rowH = fit(r.rowH, out.rows, st.h);
   }
   return out;
 }
 
 /**
- * Réglage de la version 0.2.0 et avant (alvéoles partout, 12 colonnes). Utilisé pour un appareil qui a déjà
- * des fiches mais n'avait jamais enregistré de réglage : ses fiches restent ainsi à leur place.
+ * Ancien réglage (révision < 4 : les quatre casiers à leur place d'origine, décalés de `x` / `z`) → casiers à position
+ * absolue. Les bornes d'avant sont gardées (z ±4 m, un mur ne recule pas dans la voûte), et l'ancien `ilotX` (îlot en
+ * un seul bloc) est reporté sur les deux côtés de l'îlot qui n'ont pas leur propre décalage.
  */
-export const LEGACY_CONFIG = {
-  nom: DEFAULT_CONFIG.nom,
-  rev: CONFIG_REV,
-  entree: 'avant',
-  racks: {
-    G: { style: 'alveoles', cols: 12, rows: 5 }, IG: { style: 'alveoles', cols: 12, rows: 6 },
-    ID: { style: 'alveoles', cols: 12, rows: 6 }, D: { style: 'alveoles', cols: 12, rows: 5 },
-  },
-};
+function legacyRacks(c) {
+  const src = {}, out = {};
+  if (c.racks && typeof c.racks === 'object') Object.assign(src, c.racks);
+  else if (c.cols) for (const k of LEGACY_RACKS) src[k] = { cols: c.cols, rows: k === 'IG' || k === 'ID' ? c.rowsIlot : c.rowsMur };
+  const beforeRev2 = !(Number(c.rev) >= 2);
+  for (const k of LEGACY_RACKS) {
+    const r = src[k] || DEFAULT_CONFIG.racks[k], island = k === 'IG' || k === 'ID', [base, dir, flip] = LEGACY_PLACE[k];
+    let x = r.x !== undefined ? offset(r.x, RACK_X_MAX) : island ? offset(c.ilotX, ILOT_X_MAX) : 0;
+    if ((k === 'G' && x < 0) || (k === 'D' && x > 0)) x = 0;   // un mur ne recule jamais dans la voûte
+    out[k] = { ...rackBase(r, DEFAULT_CONFIG.racks[k], beforeRev2), px: cm(base + x), pz: offset(r.z, RACK_Z_MAX), dir, flip };
+  }
+  return out;
+}
+
+/**
+ * Dimensions qu'avait la cave avant l'éditeur, pour un ancien réglage : 5,20 m de large, la longueur qui contient
+ * ses casiers (`caveLength`) et la hauteur d'une voûte en demi-cercle de 2,60 m de rayon, posée sur le petit mur droit
+ * le plus bas qui passe au-dessus de chaque casier (au moins 30 cm). Les points vérifiés sont ceux de la règle actuelle
+ * (`vaultPoints`) : la voûte reste ainsi un demi-cercle, comme avant ; la maquette d'un réglage 1.0.0 est identique.
+ */
+function legacyCave(racks) {
+  const a = 2.6, cfg = { cave: { largeur: 2 * a }, racks }, list = LEGACY_RACKS.map((k) => ({ W: rackGrid(racks[k]).W, z: racks[k].pz, island: k === 'IG' || k === 'ID' }));
+  let s = MIN_WALL;
+  for (const r of Object.values(racks)) for (const { x, t } of vaultPoints(cfg, r)) s = Math.max(s, t - a * spread(x, a));
+  return { largeur: 2 * a, longueur: ceilCm(caveLength(list)), hauteur: ceilCm(a + s) };
+}
+
+/** Dimensions lues, bornées et arrondies au centimètre ; illisibles → `def`. */
+function caveDims(c, def) {
+  const out = {};
+  for (const [k, [a, b]] of Object.entries(CAVE_LIMITS)) { const n = Number(c?.[k]); out[k] = Number.isFinite(n) ? cm(clamp(n, a, b)) : def[k]; }
+  return out;
+}
+
+/**
+ * Remet un réglage au format actuel (révision 4) : `{ nom, rev, entree, prochain, cave, racks }`, dans les limites.
+ * Accepte les anciens formats : v1 ({ racks } sans type), v3 ({ cols, rowsMur, rowsIlot }), révisions 2 et 3 (quatre
+ * casiers décalés). Ne supprime jamais un casier d'un réglage de révision 4 (même mal placé) : ses fiches resteraient
+ * sans casier. Aucune fiche n'est concernée : seul le réglage change de forme.
+ * @param {*} c réglage lu (ou null)
+ * @returns {object}
+ */
+export function normalizeConfig(c) {
+  const out = JSON.parse(JSON.stringify(DEFAULT_CONFIG));   // copie profonde (structuredClone n'existe pas avant iOS 15.4)
+  if (!c || typeof c !== 'object') return out;
+  if (c.nom && c.nom !== 'La Cave de Papa') out.nom = String(c.nom).slice(0, 40);
+  out.entree = c.entree === 'fond' ? 'fond' : 'avant';
+  out.prochain = Math.max(5, parseInt(c.prochain) || 0);
+  const modern = Number(c.rev) >= 4 && c.racks && typeof c.racks === 'object';
+  if (!modern) { out.racks = legacyRacks(c); out.cave = legacyCave(out.racks); return out; }
+  out.cave = caveDims(c.cave, DEFAULT_CONFIG.cave);
+  const racks = {}, hx = out.cave.largeur / 2, hz = out.cave.longueur / 2;
+  for (const [k, r] of Object.entries(c.racks)) {
+    if (!RACK_KEY_RE.test(k) || !r || typeof r !== 'object') continue;
+    // Casier d'origine sans position (réglage écrit à la main) : sa place d'origine
+    const [bx, bd, bf] = LEGACY_PLACE[k] || [0, '+x', false], num = (v, d) => (Number.isFinite(Number(v)) && v !== null && v !== '' ? Number(v) : d);
+    const rack = { ...rackBase(r, DEFAULT_CONFIG.racks[k] || { cols: 1, rows: 1 }, false),
+      px: cm(clamp(num(r.px, bx), -hx, hx)), pz: cm(clamp(num(r.pz, 0), -hz, hz)),
+      dir: DIRS.includes(r.dir) ? r.dir : bd, flip: typeof r.flip === 'boolean' ? r.flip : bf };
+    const nom = String(r.nom ?? '').trim().slice(0, 30); if (nom) rack.nom = nom;
+    racks[k] = rack;
+  }
+  // Réglage illisible sans aucun casier : les casiers d'origine (une cave vide n'existe pas)
+  if (Object.keys(racks).length) out.racks = racks;
+  return out;
+}
+
+/**
+ * Réglage enregistré sur l'appareil : la plus récente des clés `CONFIG_KEYS` qui existe. Stockage bloqué : rien.
+ * @param {(key: string) => string|null} getItem lecture (`localStorage.getItem`)
+ * @returns {{raw: string|null, key: string|null}}
+ */
+export function readStoredConfig(getItem) {
+  try { for (const key of CONFIG_KEYS) { const raw = getItem(key); if (raw) return { raw, key }; } } catch { /* stockage bloqué */ }
+  return { raw: null, key: null };
+}
+
+/**
+ * Clé d'un nouveau casier (`C5`, `C6`…), jamais réutilisée : au-delà de `prochain`, de tout casier `Cn` du réglage et
+ * de toute fiche `Cn:…` (une fiche orpheline, venue d'une restauration, ne se retrouve jamais dans un nouveau casier).
+ * @param {object} config réglage normalisé
+ * @param {string[]} ids identifiants des fiches
+ */
+export function newRackKey(config, ids) {
+  let n = Math.max(5, parseInt(config.prochain) || 0);
+  const bump = (k) => { const m = /^C(\d+)$/.exec(k); if (m) n = Math.max(n, Number(m[1]) + 1); };
+  Object.keys(config.racks || {}).forEach(bump);
+  for (const id of ids) bump(String(id).split(':')[0]);
+  return `C${n}`;
+}
+
+/** « 5,3 », « 5.30 », « 5,3 m » → 5.3 (mètres) ; illisible → null. */
+export function parseMeters(s) {
+  const m = /^\s*(\d+(?:[.,]\d+)?)\s*m?\s*$/i.exec(String(s ?? ''));
+  return m ? Number(m[1].replace(',', '.')) : null;
+}
+
 /** Faut-il figer l'ancien réglage ? Oui si des fiches existent alors qu'aucun réglage n'a jamais été enregistré. */
 export const needsLegacyConfig = (hasStoredConfig, recordCount) => !hasStoredConfig && recordCount > 0;
 
@@ -189,7 +281,7 @@ export function rackSize(style, cols, rows) {
 /** « 3,6 m » : mètres arrondis au décimètre, à la française. */
 export const meters = (m) => `${(Math.round(m * 10) / 10).toLocaleString('fr-FR')} m`;
 
-/** Réglage (type, colonnes, rangées) de chacun des quatre casiers. */
+/** Réglage (type, colonnes, rangées, position…) de chaque casier, par clé. */
 export const rackSizes = (c) => c.racks;
 
 // ---------- Vider un casier ----------
@@ -641,17 +733,6 @@ export function lastAtMost(edges, v) {
 }
 
 /**
- * Numéro de colonne affiché : 1 = la plus proche de l'entrée. Les colonnes ne bougent pas quand l'entrée change de
- * côté (les fiches gardent leur index `c`) : seul le numéro montré à l'utilisateur suit l'entrée.
- * @param {number} c index de la colonne (0 = côté devant de la cave)
- * @param {number} cols nombre de colonnes du casier
- * @param {'avant'|'fond'} entree côté de l'entrée
- */
-export const colNumber = (c, cols, entree) => (entree === 'fond' ? cols - c : c + 1);
-/** Inverse de `colNumber` : index de la colonne qui porte le numéro `n` depuis l'entrée. */
-export const colIndex = (n, cols, entree) => (entree === 'fond' ? cols - n : n - 1);
-
-/**
  * Longueur de la cave qui contient tous les casiers, décalés ou non : de part et d'autre du centre, la plus grande
  * des demi-longueurs nécessaires (60 cm au-delà d'un casier mural ; 1,40 m au-delà de l'îlot, pour qu'on puisse en
  * faire le tour). Sans décalage, c'est la longueur d'avant les casiers déplaçables.
@@ -671,83 +752,327 @@ const MIRROR = { G: 'D', D: 'G', IG: 'ID', ID: 'IG' };
  * @param {'G'|'IG'|'ID'|'D'} k clé du casier
  * @param {'avant'|'fond'} entree
  */
-export const mirrorRack = (k, entree) => (entree === 'fond' ? MIRROR[k] || k : k);
-/** Nom affiché d'un casier, vu depuis l'entrée (« Mur gauche » = à gauche de qui entre). */
-export const rackLabel = (k, entree) => RACK_NAMES[mirrorRack(k, entree)] || k;
-/** Clés des casiers de gauche à droite pour qui entre (ordre de la barre du bas). */
-export const rackOrderFromEntrance = (entree) => ['G', 'IG', 'ID', 'D'].map((k) => mirrorRack(k, entree));
+const mirrorRack = (k, entree) => (entree === 'fond' ? MIRROR[k] || k : k);
+/**
+ * Nom affiché d'un casier : le nom tapé par l'utilisateur, sinon, pour un casier d'origine, son nom vu depuis l'entrée
+ * (gauche et droite échangées quand l'entrée est au fond). Texte brut : passer par `esc()` avant du HTML.
+ * @param {object} config réglage (ou copie de travail)
+ * @param {string} k clé du casier
+ */
+export function rackLabel(config, k) {
+  const nom = config.racks?.[k]?.nom;
+  // Un casier ajouté dont on a effacé le nom s'appelle « Casier 5 », jamais sa clé technique « C5 »
+  return nom || RACK_NAMES[mirrorRack(k, config.entree)] || (/^C(\d+)$/.test(k) ? `Casier ${k.slice(1)}` : k);
+}
+/** Rotation (radians, autour de y) du groupe 3D d'un casier : sa face, le +z local, regarde vers `dir`. */
+export const rackYaw = (dir) => ({ '+x': Math.PI / 2, '-x': -Math.PI / 2, '+z': 0, '-z': Math.PI }[dir] ?? Math.PI / 2);
+/**
+ * Abscisse (dans le repère du casier, vu de face : x positif à droite) du centre de la colonne `c`. La colonne 0 est à
+ * gauche de qui regarde la face, ou à droite quand le casier est « retourné » (`flip`).
+ * @param {{colW: number[], colX: number[], W: number}} grid grille du casier (`rackGrid`)
+ */
+export const colCenterX = (grid, flip, c) => (flip ? grid.W / 2 - grid.colX[c] - grid.colW[c] / 2 : -grid.W / 2 + grid.colX[c] + grid.colW[c] / 2);
+/** Colonne touchée à l'abscisse `x` du repère du casier (bornée à la première et à la dernière colonne). Inverse de `colCenterX`. */
+export function columnAt(grid, flip, x) {
+  return clamp(lastAtMost(grid.colX, flip ? grid.W / 2 - x : x + grid.W / 2), 0, grid.colW.length - 1);
+}
+/** Vecteur (x, z) vers lequel regarde la face d'un casier. */
+export const normalOf = (dir) => ({ '+x': { x: 1, z: 0 }, '-x': { x: -1, z: 0 }, '+z': { x: 0, z: 1 }, '-z': { x: 0, z: -1 } }[dir] || { x: 1, z: 0 });
+/** Centre de l'emprise au sol d'un casier (le meuble est derrière sa face). */
+export function rackCenter(r) { const n = normalOf(r.dir); return { x: r.px - n.x * RACK_DEPTH / 2, z: r.pz - n.z * RACK_DEPTH / 2 }; }
+/**
+ * Clés des casiers de gauche à droite pour qui entre (ordre de la barre du bas et des écrans), puis du plus proche de
+ * l'entrée au plus loin.
+ */
+export function racksFromEntrance(config) {
+  const s = config.entree === 'fond' ? -1 : 1, key = (k) => { const c = rackCenter(config.racks[k]); return [c.x * s, -c.z * s]; };
+  return Object.keys(config.racks).sort((a, b) => { const [ax, az] = key(a), [bx, bz] = key(b); return ax - bx || az - bz; });
+}
+/** Sens (x, z) dans lequel l'index de colonne croît : depuis la gauche de qui regarde la face (`flip` faux) ou la droite. */
+const colAxis = (r) => { const n = normalOf(r.dir); return r.flip ? { x: -n.z, z: n.x } : { x: n.z, z: -n.x }; };
+const along = (r) => normalOf(r.dir).z === 0;   // casier en long (sa face regarde un mur latéral)
+/**
+ * Numéro de colonne affiché. Casier en long : 1 = la colonne la plus proche de l'entrée ; en travers : 1 = la plus à
+ * gauche pour qui regarde le casier. Les fiches gardent leur index `c` : seul le numéro montré suit la place du casier.
+ * @param {object} rack casier du réglage (`dir`, `flip`, `cols`)
+ * @param {number} c index de la colonne
+ * @param {'avant'|'fond'} entree
+ */
+export function colNumber(rack, c, entree) {
+  const e = entree === 'fond' ? -1 : 1, up = along(rack) ? colAxis(rack).z === -e : !rack.flip;
+  return up ? c + 1 : rack.cols - c;
+}
+/** Inverse de `colNumber` : index de la colonne qui porte le numéro `n`. */
+export function colIndex(rack, n, entree) {
+  const e = entree === 'fond' ? -1 : 1, up = along(rack) ? colAxis(rack).z === -e : !rack.flip;
+  return up ? n - 1 : rack.cols - n;
+}
+/** D'où se comptent les colonnes d'un casier : depuis l'entrée (en long) ou depuis la gauche (en travers). */
+export const colOrigin = (rack) => (along(rack) ? 'entree' : 'gauche');
+
+
+// ---------- Géométrie de la cave et limites (éditeur de cave) ----------
+// Repère : x de côté (positif vers la droite vue de devant), z le long de la cave (positif vers le devant), origine au
+// centre du sol. Un casier est décrit par le centre de sa face (`px`, `pz`) et la direction où elle regarde (`dir`) ;
+// son meuble (40 cm) est derrière la face. Toutes les fonctions renvoient des valeurs, sans rien modifier.
+
+/** Passage à garder devant chaque casier (m). */
+export const PASSAGE = 0.6;
+const VAULT_GAP = 0.1, MIN_WALL = 0.3, MIN_RISE = 0.3, DOOR_W = 1, DOOR_D = 0.6, EPSG = 1e-6, WALL_TOUCH = 0.01;
+const r6 = (v) => Math.round(v * 1e6) / 1e6 || 0;   // arrondi au micron : des emprises comparables sans bruit de calcul
 
 /**
- * Un pas de décalage (± 10 cm) : la valeur avancée d'un pas, bornée à ± `max`, arrondie au centimètre. À la limite,
- * la valeur ne change plus (l'appelant le signale).
- * @param {number} value décalage actuel (m)
- * @param {number} step pas signé (m)
- * @param {number} max borne (m)
+ * Emprise au sol d'un casier : sa longueur, centrée sur sa face, et 40 cm de profondeur derrière elle.
+ * @returns {{x0: number, x1: number, z0: number, z1: number}}
  */
-export const stepOffset = (value, step, max) => Math.round(clamp((Number(value) || 0) + step, -max, max) * 100) / 100 || 0;
+export function footprint(r) {
+  const n = normalOf(r.dir), W = rackGrid(r).W, c = rackCenter(r);
+  const hx = n.x ? RACK_DEPTH / 2 : W / 2, hz = n.x ? W / 2 : RACK_DEPTH / 2;
+  return { x0: r6(c.x - hx), x1: r6(c.x + hx), z0: r6(c.z - hz), z1: r6(c.z + hz) };
+}
+/** Zone de passage d'un casier : 60 cm devant sa face, sur toute sa longueur. */
+export function passageZone(r) {
+  const n = normalOf(r.dir), f = footprint(r);
+  if (n.x > 0) return { ...f, x0: r6(r.px), x1: r6(r.px + PASSAGE) };
+  if (n.x < 0) return { ...f, x0: r6(r.px - PASSAGE), x1: r6(r.px) };
+  if (n.z > 0) return { ...f, z0: r6(r.pz), z1: r6(r.pz + PASSAGE) };
+  return { ...f, z0: r6(r.pz - PASSAGE), z1: r6(r.pz) };
+}
+/** Recouvrement de deux rectangles, en x et en z (négatif ou nul : ils ne se recouvrent pas). */
+const overlap = (a, b) => ({ x: Math.min(a.x1, b.x1) - Math.max(a.x0, b.x0), z: Math.min(a.z1, b.z1) - Math.max(a.z0, b.z0) });
+/** De combien un rectangle sort de la cave (0 s'il est dedans). */
+const outside = (r, hx, hz) => Math.max(0, -hx - r.x0, r.x1 - hx, -hz - r.z0, r.z1 - hz);
+const along_ = (r) => normalOf(r.dir).z === 0;
 
 /**
- * Réglage complet après un réglage de disposition en direct : seuls l'entrée et le décalage x / z de chaque casier
- * changent ; nom, types, dimensions et séparations restent tels quels. Passe par `normalizeConfig` (bornes, et
- * décalages nuls non écrits).
- * @param {object} config réglage actuel (normalisé)
- * @param {{entree: string, x: Object<string, number>, z: Object<string, number>}} layout disposition choisie
+ * Points à garder sous la voûte : les deux bords en x du dessus du meuble, à `t` = haut du casier + 10 cm. Pour un
+ * casier en long, un bord contre un mur latéral n'est pas compté (comme avant l'éditeur pour les casiers muraux, dont
+ * seule la face comptait).
  */
-export function layoutConfig(config, layout) {
-  const racks = {};
-  for (const k of RACK_ORDER) racks[k] = { ...config.racks[k], z: layout.z?.[k] || 0, x: layout.x?.[k] || 0 };
-  return normalizeConfig({ ...config, rev: CONFIG_REV, entree: layout.entree, racks });
+function vaultPoints(config, r) {
+  const a = config.cave.largeur / 2, f = footprint(r), t = BASE + rackGrid(r).H + VAULT_GAP;
+  return [f.x0, f.x1].filter((x) => !along_(r) || Math.abs(x) < a - WALL_TOUCH).map((x) => ({ x: Math.min(Math.abs(x), a), t }));
+}
+const spread = (x, a) => Math.sqrt(Math.max(0, 1 - (x / a) ** 2));   // 1 au milieu, 0 contre un mur
+/**
+ * Forme de la voûte : petit mur droit de hauteur `s`, puis demi-ellipse de demi-largeur `a` et de flèche `rise`
+ * (demi-cercle quand `rise` = `a`). `s` est la plus petite hauteur, d'au moins 30 cm et d'au moins `hauteur − a`, qui
+ * laisse 10 cm au-dessus de chaque casier ; la voûte s'aplatit au besoin, jamais sous 30 cm de flèche.
+ * @returns {{a: number, s: number, rise: number}}
+ */
+export function vault(config) {
+  const { largeur, hauteur: H } = config.cave, a = largeur / 2;
+  let s = Math.max(MIN_WALL, H - a);
+  for (const r of Object.values(config.racks)) for (const { x, t } of vaultPoints(config, r)) {
+    const f = spread(x, a);
+    s = Math.max(s, f > 1 - 1e-9 ? (t <= H ? -Infinity : Infinity) : (t - H * f) / (1 - f));
+  }
+  s = Math.min(s, H - MIN_RISE);
+  return { a, s, rise: H - s };
+}
+
+const KINDS = ['dehors', 'chevauchement', 'passage', 'porte', 'voute'];
+/**
+ * Problèmes d'une disposition, dans l'ordre : dehors (une emprise sort de la cave), chevauchement (deux emprises se
+ * recouvrent ; se toucher est permis), passage (moins de 60 cm devant une face, sauf un coin : la zone peut buter sur
+ * au plus 40 cm, à l'un de ses bouts, contre un casier perpendiculaire), porte (un casier sur l'espace gardé devant
+ * l'entrée : 1 m de large, 60 cm de profondeur), voûte (même la voûte la plus plate ne passe pas au-dessus).
+ * `amount` mesure le dépassement (m), pour qu'un pas puisse réparer sans jamais empirer (`stepProblem`).
+ * @returns {{kind: string, keys: string[], amount: number}[]}
+ */
+export function layoutProblems(config) {
+  const keys = Object.keys(config.racks), R = config.racks, hx = config.cave.largeur / 2, hz = config.cave.longueur / 2;
+  const fp = {}, zone = {}, found = Object.fromEntries(KINDS.map((k) => [k, []]));
+  for (const k of keys) { fp[k] = footprint(R[k]); zone[k] = passageZone(R[k]); }
+  const add = (kind, ks, amount) => { if (amount > EPSG) found[kind].push({ kind, keys: [...ks].sort(), amount: r6(amount) }); };
+  for (const k of keys) add('dehors', [k], outside(fp[k], hx, hz));
+  keys.forEach((a, i) => keys.slice(i + 1).forEach((b) => { const o = overlap(fp[a], fp[b]); if (o.x > EPSG && o.z > EPSG) add('chevauchement', [a, b], Math.min(o.x, o.z)); }));
+  for (const k of keys) {
+    const n = normalOf(R[k].dir), z = zone[k], len = n.x ? [z.z0, z.z1] : [z.x0, z.x1];
+    let missing = outside(z, hx, hz);
+    for (const j of keys) {
+      if (j === k) continue;
+      const o = overlap(z, fp[j]); if (o.x <= EPSG || o.z <= EPSG) continue;
+      const i0 = n.x ? Math.max(z.z0, fp[j].z0) : Math.max(z.x0, fp[j].x0), i1 = i0 + (n.x ? o.z : o.x);
+      const perpendicular = (normalOf(R[j].dir).x === 0) === (n.x !== 0);
+      const corner = perpendicular && i1 - i0 <= RACK_DEPTH + EPSG && (i1 <= len[0] + RACK_DEPTH + EPSG || i0 >= len[1] - RACK_DEPTH - EPSG);
+      if (!corner) missing = Math.max(missing, n.x ? o.x : o.z);
+    }
+    add('passage', [k], missing);
+  }
+  const e = config.entree === 'fond' ? -1 : 1, door = { x0: -DOOR_W / 2, x1: DOOR_W / 2, z0: e > 0 ? hz - DOOR_D : -hz, z1: e > 0 ? hz : -hz + DOOR_D };
+  for (const k of keys) { const o = overlap(fp[k], door); if (o.x > EPSG && o.z > EPSG) add('porte', [k], Math.min(o.x, o.z)); }
+  const { largeur, hauteur: H } = config.cave, a = largeur / 2;
+  for (const k of keys) {
+    let worst = 0;
+    for (const { x, t } of vaultPoints(config, R[k])) worst = Math.max(worst, t - ((H - MIN_RISE) + MIN_RISE * spread(x, a)));
+    add('voute', [k], worst);
+  }
+  return KINDS.flatMap((k) => found[k]);
 }
 
 /**
- * Disposition possible de côté ? Les murs ne reculent pas dans la voûte (G.x ≥ 0, D.x ≤ 0) ; au moins 60 cm de
- * passage entre un mur et le côté de l'îlot en face ; les deux côtés de l'îlot (meubles de 40 cm, dos à dos, 20 cm
- * d'écart au départ) ne se chevauchent pas. Mesures de la maquette : murs à 2,20 m du centre, faces de l'îlot à 0,50 m.
- * @param {{G: number, IG: number, ID: number, D: number}} x décalage de côté de chaque casier (m, positif = vers la droite vue de devant)
- */
-export const layoutOk = (x) => layoutProblem(x) === null;
-/**
- * Limite atteinte par une disposition de côté, pour le dire à l'utilisateur : 'voute' (un mur recule dans la voûte),
- * 'passage' (moins de 60 cm entre un mur et l'îlot), 'ilot' (les deux côtés de l'îlot se chevaucheraient), ou null.
- * @param {{G: number, IG: number, ID: number, D: number}} x
- * @returns {null|'voute'|'passage'|'ilot'}
- */
-export function layoutProblem(x) {
-  const m = layoutMargins(x), i = m.findIndex((v) => v < -1e-9);
-  return i < 0 ? null : MARGIN_KIND[i];
-}
-const MARGIN_KIND = ['voute', 'voute', 'passage', 'passage', 'ilot'];
-/**
- * Marges restantes avant chaque limite de côté (m ; négative = limite dépassée), dans l'ordre : mur gauche / mur droit
- * contre la voûte, passage à gauche / à droite (au-delà de 60 cm), écart entre les deux côtés de l'îlot.
- * @param {{G: number, IG: number, ID: number, D: number}} x
- */
-export function layoutMargins(x) {
-  const g = x.G || 0, ig = x.IG || 0, id = x.ID || 0, d = x.D || 0;
-  return [g, -d, ig - g + 1.1, d - id + 1.1, 0.2 - (ig - id)];
-}
-/**
- * Un pas de côté est-il permis ? Aucune limite ne doit être dépassée, sauf une limite déjà dépassée avant ce pas
- * (réglage ancien ou restauré) et que le pas n'aggrave pas : on peut ainsi réparer, jamais empirer.
- * @returns {null|'voute'|'passage'|'ilot'} la limite que le pas dépasserait ou aggraverait, ou null
+ * Un changement (pas, rotation, dimension, formulaire) est-il permis ? Refusé s'il crée un problème ou en aggrave un ;
+ * un réglage ancien ou restauré qui dépasse déjà peut être réparé, jamais empiré.
+ * @returns {{kind: string, keys: string[], amount: number}|null} le problème créé ou aggravé, ou null
  */
 export function stepProblem(before, after) {
-  const a = layoutMargins(before), b = layoutMargins(after);
-  const i = b.findIndex((v, j) => v < -1e-9 && v < a[j] - 1e-9);
-  return i < 0 ? null : MARGIN_KIND[i];
+  const id = (p) => `${p.kind}:${p.keys.join('+')}`, prev = new Map(layoutProblems(before).map((p) => [id(p), p.amount]));
+  return layoutProblems(after).find((p) => !prev.has(id(p)) || p.amount > prev.get(id(p)) + EPSG) || null;
+}
+
+/** Message d'un problème, qui nomme le casier (noms en texte brut : `esc()` avant du HTML). */
+export function problemText(p, config) {
+  const [a, b] = p.keys.map((k) => `« ${rackLabel(config, k)} »`);
+  return { dehors: `Le casier ${a} sortirait de la cave`, chevauchement: `${a} et ${b} se chevaucheraient`,
+    passage: `Il faut garder 60 cm de passage devant ${a}`, porte: `${a} boucherait l'entrée`, voute: `${a} toucherait la voûte` }[p.kind] || 'C\'est la limite';
+}
+
+// ---------- Opérations de l'éditeur (chacune renvoie une copie du réglage, jamais modifié sur place) ----------
+const copyConfig = (c) => JSON.parse(JSON.stringify(c));
+const STEP = 0.1;   // pas de l'éditeur (m)
+
+/**
+ * Déplace des casiers d'un pas de 10 cm, dit depuis l'entrée : `z` +1 = vers l'entrée, −1 = vers le fond ; `x` +1 = vers
+ * la droite de qui entre, −1 = vers sa gauche. Entrée au fond, les deux sens s'inversent dans le repère de la cave.
+ * @param {object} config @param {string[]} keys @param {'x'|'z'} axis @param {1|-1} dir
+ */
+export function moveRacks(config, keys, axis, dir) {
+  const out = copyConfig(config), step = dir * (config.entree === 'fond' ? -1 : 1) * STEP;
+  for (const k of keys) { const r = out.racks[k]; if (!r) continue; if (axis === 'z') r.pz = cm(r.pz + step); else r.px = cm(r.px + step); }
+  return out;
+}
+
+const TURN = { '+x': '+z', '+z': '-x', '-x': '-z', '-z': '+x' };   // quart de tour (sens des aiguilles d'une montre vu d'en haut)
+/**
+ * Tourne des casiers d'un quart de tour autour du centre de leurs emprises réunies (deux casiers dos à dos restent dos à
+ * dos). `flip` ne change pas : la colonne 0 reste au même bout du meuble, les bouteilles tournent avec lui.
+ */
+export function rotateRacks(config, keys) {
+  const out = copyConfig(config), ks = keys.filter((k) => out.racks[k]); if (!ks.length) return out;
+  const fps = ks.map((k) => footprint(out.racks[k]));
+  const px0 = (Math.min(...fps.map((f) => f.x0)) + Math.max(...fps.map((f) => f.x1))) / 2;
+  const pz0 = (Math.min(...fps.map((f) => f.z0)) + Math.max(...fps.map((f) => f.z1))) / 2;
+  for (const k of ks) {
+    const r = out.racks[k], c = rackCenter(r), dir = TURN[r.dir] || '+z', n = normalOf(dir);
+    const cx = px0 - (c.z - pz0), cz = pz0 + (c.x - px0);   // (x, z) → (−z, x) autour du centre
+    Object.assign(r, { dir, px: cm(cx + n.x * RACK_DEPTH / 2), pz: cm(cz + n.z * RACK_DEPTH / 2) });
+  }
+  return out;
 }
 
 /**
- * Hauteur du petit mur droit sous la voûte, pour que la voûte passe au-dessus de tous les casiers (10 cm de marge), où
- * qu'ils soient : un casier haut rapproché d'un mur (îlot décalé) relève la voûte. Jamais moins de 30 cm.
- * @param {number} R rayon de la voûte (m)
- * @param {{x: number, top: number}[]} points distance au centre de la face de chaque casier et hauteur de son sommet (m)
+ * Retirer un casier : permis seulement s'il ne contient aucune bouteille, y compris une fiche hors des dimensions
+ * actuelles ou une ancienne fiche « à ranger » (sans casier, ses bouteilles seraient perdues), et jamais le dernier.
+ * Ne modifie rien : renvoie le nouveau réglage, ou ce qui l'empêche. `prochain` ne change pas : la clé ne sera jamais redonnée.
+ * @param {object} config réglage actuel
+ * @param {object[]} list toutes les fiches
+ * @param {string} k clé du casier
+ * @returns {{ok: true, next: object} | {ok: false, why: 'inconnu'|'dernier'|'bouteilles', bottles: object[]}}
  */
-export function straightWallHeight(R, points) {
-  let h = 0.3;
-  for (const { x, top } of points) h = Math.max(h, top + 0.1 - Math.sqrt(Math.max(0, R * R - x * x)));
-  return h;
+export function removeRackPlan(config, list, k) {
+  if (!config.racks?.[k]) return { ok: false, why: 'inconnu', bottles: [] };
+  const bottles = recordsIn(list.filter((b) => !b.vide), k);
+  if (bottles.length) return { ok: false, why: 'bouteilles', bottles };
+  if (Object.keys(config.racks).length <= 1) return { ok: false, why: 'dernier', bottles: [] };
+  const next = copyConfig(config); delete next.racks[k];
+  return { ok: true, next };
 }
+
+/**
+ * Fait glisser des casiers (ensemble) du moins possible pour que leurs emprises réunies tiennent entre les murs, quand
+ * elles le peuvent (après « Tourner », un long casier contre un mur dépasserait sinon toujours de la cave).
+ */
+export function keepInside(config, keys) {
+  const out = copyConfig(config), ks = keys.filter((k) => out.racks[k]); if (!ks.length) return out;
+  const fps = ks.map((k) => footprint(out.racks[k])), hx = config.cave.largeur / 2, hz = config.cave.longueur / 2;
+  const slide = (lo, hi, h) => (hi - lo > 2 * h + EPSG ? 0 : lo < -h ? -h - lo : hi > h ? h - hi : 0);
+  const dx = slide(Math.min(...fps.map((f) => f.x0)), Math.max(...fps.map((f) => f.x1)), hx);
+  const dz = slide(Math.min(...fps.map((f) => f.z0)), Math.max(...fps.map((f) => f.z1)), hz);
+  for (const k of ks) { out.racks[k].px = cm(out.racks[k].px + dx); out.racks[k].pz = cm(out.racks[k].pz + dz); }
+  return out;
+}
+
+/**
+ * Change une dimension de la cave (bornes `CAVE_LIMITS`). Un casier qui touche un mur (à 1 cm près) suit ce mur.
+ * Largeur : chaque mur latéral bouge de la moitié du pas. Longueur : seul le mur du fond bouge, l'entrée reste où elle
+ * est (le centre de la cave se déplace d'un demi-pas : les autres casiers gardent leur distance à l'entrée).
+ * Hauteur : seule la voûte change.
+ * @param {object} config @param {'largeur'|'longueur'|'hauteur'} dim @param {number} delta mètres
+ */
+export function resizeCave(config, dim, delta) {
+  const out = copyConfig(config), [lo, hi] = CAVE_LIMITS[dim], old = config.cave[dim], v = cm(clamp(old + delta, lo, hi)), d = v - old;
+  if (!d) return out;
+  out.cave[dim] = v;
+  const h = old / 2, e = config.entree === 'fond' ? -1 : 1;
+  for (const r of Object.values(out.racks)) {
+    const f = footprint(r);
+    if (dim === 'largeur') {
+      if (f.x0 <= -h + WALL_TOUCH) r.px = cm(r.px - d / 2); else if (f.x1 >= h - WALL_TOUCH) r.px = cm(r.px + d / 2);
+    } else if (dim === 'longueur') {
+      const onFar = e > 0 ? f.z0 <= -h + WALL_TOUCH : f.z1 >= h - WALL_TOUCH;
+      r.pz = cm(r.pz + (onFar ? -e : e) * d / 2);
+    }
+  }
+  return out;
+}
+
+/** Casier dos à dos avec `k` (faces opposées, dos à 30 cm au plus, côte à côte sur leur longueur), ou null. */
+export function backPartner(config, k) {
+  const r = config.racks[k]; if (!r) return null;
+  const n = normalOf(r.dir), f = footprint(r), back = (x) => (n.x ? x.px - normalOf(x.dir).x * RACK_DEPTH : x.pz - normalOf(x.dir).z * RACK_DEPTH);
+  for (const [j, o] of Object.entries(config.racks)) {
+    const m = normalOf(o.dir); if (j === k || m.x !== -n.x || m.z !== -n.z) continue;
+    const g = footprint(o), side = n.x ? Math.min(f.z1, g.z1) - Math.max(f.z0, g.z0) : Math.min(f.x1, g.x1) - Math.max(f.x0, g.x0);
+    if (side > EPSG && Math.abs(back(r) - back(o)) <= 0.3 + EPSG) return j;
+  }
+  return null;
+}
+
+/**
+ * Première place libre pour un nouveau casier : contre le mur gauche (pour qui entre, face vers le centre), puis le mur
+ * droit, puis le mur du fond (face vers l'entrée), le long de chaque mur depuis le côté de l'entrée ; enfin n'importe où.
+ * Pas de 10 cm. Une place est bonne si le casier n'y crée ni n'aggrave aucun problème.
+ * @param {object} config @param {object} rack type, colonnes, rangées, flip @param {string} key sa clé
+ * @returns {{px: number, pz: number, dir: string}|null}
+ */
+export function findFreeSpot(config, rack, key) {
+  const W = rackGrid(rack).W, hx = config.cave.largeur / 2, hz = config.cave.longueur / 2, e = config.entree === 'fond' ? -1 : 1;
+  const ok = (px, pz, dir) => !stepProblem(config, { ...config, racks: { ...config.racks, [key]: { ...rack, px: cm(px), pz: cm(pz), dir } } });
+  const range = (half, len) => { const out = []; for (let v = half - len / 2; v >= -half + len / 2 - EPSG; v -= STEP) out.push(v); return out; };
+  // Le long des murs latéraux : de l'entrée vers le fond
+  for (const side of [-1, 1]) {
+    const x = side * e * (hx - RACK_DEPTH), dir = side * e < 0 ? '+x' : '-x';
+    for (const t of range(hz, W)) if (ok(x, e * t, dir)) return { px: cm(x), pz: cm(e * t), dir };
+  }
+  // Contre le mur du fond, face vers l'entrée, de gauche à droite pour qui entre
+  const zf = -e * (hz - RACK_DEPTH), df = e > 0 ? '+z' : '-z';
+  for (const t of range(hx, W)) if (ok(-e * t, zf, df)) return { px: cm(-e * t), pz: cm(zf), dir: df };
+  // N'importe où
+  for (const dir of DIRS) {
+    const n = normalOf(dir), lx = n.x ? RACK_DEPTH : W, lz = n.x ? W : RACK_DEPTH;
+    for (const cz of range(hz, lz)) for (const cx of range(hx, lx)) {
+      const px = cx + n.x * RACK_DEPTH / 2, pz = e * cz + n.z * RACK_DEPTH / 2;
+      if (ok(px, pz, dir)) return { px: cm(px), pz: cm(pz), dir };
+    }
+  }
+  return null;
+}
+
+// ---------- Ancien réglage (placé en fin de fichier : sa conversion utilise la géométrie ci-dessus) ----------
+/**
+ * Réglage de la version 0.2.0 et avant (alvéoles partout, 12 colonnes). Utilisé pour un appareil qui a déjà
+ * des fiches mais n'avait jamais enregistré de réglage : ses fiches restent ainsi à leur place.
+ */
+export const LEGACY_CONFIG = normalizeConfig({   // écrit dans l'ancien format (révision 3), converti comme tout ancien réglage
+  nom: DEFAULT_CONFIG.nom,
+  rev: 3,
+  entree: 'avant',
+  racks: {
+    G: { style: 'alveoles', cols: 12, rows: 5 }, IG: { style: 'alveoles', cols: 12, rows: 6 },
+    ID: { style: 'alveoles', cols: 12, rows: 6 }, D: { style: 'alveoles', cols: 12, rows: 5 },
+  },
+});
 
 // ---------- Correction des noms ----------
 

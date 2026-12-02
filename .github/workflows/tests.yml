@@ -14,3 +14,17 @@ jobs:
         with:
           node-version: 22
       - run: npm test
+  # Scénarios de bout en bout : un vrai Chrome sans écran au format iPhone (voir tests/e2e/). Chrome est installé sur le
+  # serveur GitHub ; E2E_REQUIRED fait échouer la tâche s'il manquait (sinon les tests seraient sautés : un faux vert).
+  e2e:
+    name: e2e
+    runs-on: ubuntu-latest
+    timeout-minutes: 15   # jamais une attente sans fin (6 h par défaut)
+    env:
+      E2E_REQUIRED: '1'
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - run: npm run test:e2e

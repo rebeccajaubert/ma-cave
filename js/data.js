@@ -1,19 +1,30 @@
 // Données : réglage de la cave (dimensions), couleurs de vin, fiches en mémoire et leur enregistrement sur l'appareil.
-import { normalizeConfig, DEFAULT_CONFIG, isDevMode, colNumber, rackLabel } from './lib.js';
+import { normalizeConfig, DEFAULT_CONFIG, isDevMode, colNumber, colIndex, rackLabel, readStoredConfig } from './lib.js';
 import { toast } from './util.js';
 
 // ---------- Configuration (dimensions de la cave, gardées sur l'appareil) ----------
-export const CONFIG_KEY = 'cave-config-v4';   // les anciennes clés (v3, v2) sont relues et converties par normalizeConfig
+// Seule la clé v5 est écrite. Les anciennes (v4, v3, v2) sont relues et converties par normalizeConfig, jamais
+// réécrites ni effacées : une version précédente remise en ligne y retrouve son réglage.
+export const CONFIG_KEY = 'cave-config-v5';
+/** Réglage d'avant le retrait d'un casier (sessionStorage), pour proposer « Annuler » après le rechargement. */
+export const UNDO_CONFIG_KEY = 'cave-config-annuler';
 
 function loadConfig() {
-  try { return normalizeConfig(JSON.parse(localStorage.getItem(CONFIG_KEY) || localStorage.getItem('cave-config-v3') || localStorage.getItem('cave-config-v2') || 'null')); }
-  catch { return { ...DEFAULT_CONFIG }; }
+  try { return normalizeConfig(JSON.parse(readStoredConfig((k) => localStorage.getItem(k)).raw || 'null')); }
+  catch { return normalizeConfig(DEFAULT_CONFIG); }
 }
 export const config = loadConfig();
-/** Numéro de colonne montré à l'utilisateur (1 = la plus proche de l'entrée, qui peut être devant ou au fond). */
-/** Nom d'un casier vu depuis l'entrée (gauche et droite s'échangent quand l'entrée est au fond). */
-export const rackName = (k) => rackLabel(k, config.entree);
-export const colNo = (k, c) => colNumber(c, config.racks[k]?.cols ?? c + 1, config.entree);
+/**
+ * Enregistre un réglage complet (normalisé) sur l'appareil. L'exception remonte (stockage bloqué ou plein) : l'appelant
+ * la signale et ne change rien à l'écran.
+ */
+export function writeConfig(cfg) { localStorage.setItem(CONFIG_KEY, JSON.stringify(normalizeConfig(cfg))); }
+/** Nom d'un casier : celui tapé, sinon son nom d'origine vu depuis l'entrée (texte brut : esc() avant du HTML). */
+export const rackName = (k) => rackLabel(config, k);
+/** Numéro de colonne montré à l'utilisateur : depuis l'entrée (casier en long) ou depuis la gauche (en travers). */
+export const colNo = (k, c) => (config.racks[k] ? colNumber(config.racks[k], c, config.entree) : c + 1);
+/** Inverse de colNo : index de la colonne qui porte le numéro `n`. */
+export const colIdx = (k, n) => (config.racks[k] ? colIndex(config.racks[k], n, config.entree) : n - 1);
 
 // ---------- Couleurs de vin ----------
 export const TYPES = {

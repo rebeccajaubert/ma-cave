@@ -13,6 +13,7 @@
      menu.js     menu, réglages, aides               undo.js     barre « Annuler »
      updates.js  mises à jour de l'app               backup.js   sauvegardes et copies de sécurité
      demo.js     bouteilles d'exemple (dev)          app.js      point d'entrée (démarrage)
+     layout.js   « Changer la disposition » : entrée, dimensions, casiers (sur la maquette)
      lib.js      fonctions pures, testées            db.js       IndexedDB      scan.js  Gemini (photo, voix)
    Règle : un module ne réassigne jamais une variable d'un autre (passer par une fonction du module qui la
    possède) ; la scène n'importe que data.js et util.js, sinon elle démarrerait avant le réglage de la cave.
