@@ -57,14 +57,15 @@ export function markHand(form, name) { const h = listOf(form.dataset.hand); if (
 
 export const canRecord = () => !!navigator.mediaDevices?.getUserMedia && typeof MediaRecorder !== 'undefined';
 
-function revealVoiceZone() { const zone = $('voiceZone'); if (zone) zone.hidden = false; }
+function revealVoiceZone() { if ($('voiceZone')) showVoiceZone($('voiceText')?.value || ''); }
 
-export function showVoiceZone(text, hint = '', { hidden = false } = {}) {
+export function showVoiceZone(text, hint = '', { hidden = false, noResult = false } = {}) {
   const zone = $('voiceZone'); if (!zone) return;
   zone.hidden = hidden;
   zone.innerHTML = `${hint ? `<p class="help">${esc(hint)}</p>` : ''}
-    <label class="field">J'ai compris :<textarea id="voiceText" rows="3" placeholder="Château Talbot 2016, Saint-Julien, j'en ai six…"></textarea></label>
-    <div class="btns"><button type="button" class="btn primary" data-act="voice-text">Remplir la fiche</button></div>`;
+    <label class="field">${noResult ? 'Voici ce que j\'ai compris :' : 'J\'ai compris :'}<textarea id="voiceText" rows="3" ${noResult ? 'readonly' : ''} placeholder="Château Talbot 2016, Saint-Julien, j'en ai six…"></textarea></label>
+    ${noResult ? '<p class="help">Vous pouvez réessayer en touchant de nouveau « Reparler », ou remplir la fiche à la main.</p>' : ''}
+    <div class="btns"${noResult ? ' hidden' : ''}><button type="button" class="btn primary" data-act="voice-text">Remplir la fiche</button></div>`;
   $('voiceText').value = text;
   const lbl = $('voiceBtn')?.querySelector('.lbl'); if (lbl && text) lbl.textContent = 'Reparler';
 }
@@ -154,7 +155,8 @@ export async function runVoice({ audio, text }) {
     const out = await readVoice({ audio, text, before, apiKey: key, year: new Date().getFullYear() });
     const gone = () => { const f = $('form'); return token !== scanToken || !f || f.dataset.id !== id; };
     if (gone()) return;
-    showVoiceZone(audio ? [before, out.transcription].filter(Boolean).join(' ') : String(text), '', { hidden: !!audio });
+    const heard = audio ? [before, out.transcription].filter(Boolean).join(' ') : String(text);
+    showVoiceZone(heard, '', { hidden: !!audio });
     const fields = [...$('form').elements].filter((el) => el.name && el.type !== 'hidden' && el.type !== 'submit').map((el) => el.name).concat('couleur');
 
     const hand = listOf($('form').dataset.hand);
@@ -171,8 +173,8 @@ export async function runVoice({ audio, text }) {
     f.dataset.auto = auto.join(',');
     const corrected = showCorrections(f, pickSet(notes, set), Object.keys(set).filter((k) => set[k] === ''));
     prefillFromKnown(f);
-    if (!auto.length) revealVoiceZone();
-    say('ok', !auto.length ? 'Compris, mais rien de nouveau à mettre dans la fiche.' : fillMessage('voix', corrected));
+    if (auto.length) say('ok', fillMessage('voix', corrected));
+    else { showVoiceZone(heard, 'Je n\'ai pas trouvé d\'information à ajouter dans la fiche.', { noResult: !!audio }); say('ok', ''); }
   } catch (e) {
     console.error(e);
     if (token === scanToken && $('form')) {
