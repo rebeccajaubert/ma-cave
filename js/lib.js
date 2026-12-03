@@ -991,3 +991,150 @@ export function corrHtml(champ, note, titre = '') {
   const keep = btn(`data-act="corr-keep" data-for="${c}"`, doute ? `Non, garder « ${heard} »` : `Remettre « ${heard} »`);
   return `<p>${pre}${esc(text)}</p><div class="btns">${picks}${keep}</div>`;
 }
+
+export const FICHE_STANDARD = [
+  { key: 'nom', label: 'Nom / Domaine / Château' },
+  { key: 'couleur', label: 'Couleur' },
+  { key: 'millesime', label: 'Millésime' },
+  { key: 'apogee', label: 'À boire jusqu\'en' },
+  { key: 'appellation', label: 'Appellation' },
+  { key: 'region', label: 'Région' },
+  { key: 'cepage', label: 'Cépage' },
+  { key: 'prix', label: 'Prix (€)' },
+  { key: 'note', label: 'Note (/20)' },
+  { key: 'commentaire', label: 'Commentaires' },
+];
+export const FICHE_FIXED = ['nom', 'couleur'];
+export const MAX_CUSTOM = 12;
+export const MAX_LABEL = 40;
+const FILLABLE_STANDARD = ['millesime', 'apogee', 'appellation', 'region', 'cepage', 'prix', 'note', 'commentaire'];
+const CUSTOM_KEY_RE = /^x\d+$/;
+const NAME_SEPARATOR = ' – ';
+
+export const isCustomKey = (key) => typeof key === 'string' && CUSTOM_KEY_RE.test(key);
+const isPlainObject = (v) => !!v && typeof v === 'object' && !Array.isArray(v);
+const standardLabel = (key) => FICHE_STANDARD.find((s) => s.key === key)?.label;
+
+function cleanLabel(label, key) {
+  const text = typeof label === 'string' ? label.replace(/\s+/g, ' ').trim().slice(0, MAX_LABEL).trim() : '';
+  return text || standardLabel(key) || 'Champ';
+}
+
+export function normalizeFiche(raw) {
+  const given = isPlainObject(raw) && Array.isArray(raw.fields) ? raw.fields.filter((x) => isPlainObject(x) && typeof x.key === 'string') : [];
+  const seen = new Set();
+  const kept = [];
+  let customKept = 0;
+  for (const x of given) {
+    const isStandard = !!standardLabel(x.key);
+    if (seen.has(x.key) || (!isStandard && (!isCustomKey(x.key) || customKept >= MAX_CUSTOM))) continue;
+    seen.add(x.key);
+    if (!isStandard) customKept++;
+    kept.push({ key: x.key, label: cleanLabel(x.label, x.key), visible: FICHE_FIXED.includes(x.key) || x.visible !== false });
+  }
+  const fixed = FICHE_FIXED.map((k) => kept.find((x) => x.key === k) || { key: k, label: standardLabel(k), visible: true });
+  const others = kept.filter((x) => !FICHE_FIXED.includes(x.key));
+  const missing = FICHE_STANDARD.filter((s) => !seen.has(s.key) && !FICHE_FIXED.includes(s.key)).map((s) => ({ key: s.key, label: s.label, visible: true }));
+  const fields = [...fixed, ...others, ...missing];
+  const biggest = fields.filter((x) => isCustomKey(x.key)).reduce((m, x) => Math.max(m, +x.key.slice(1)), 0);
+  const asked = isPlainObject(raw) && Number.isInteger(raw.next) ? raw.next : 1;
+  const wanted = isPlainObject(raw) && Array.isArray(raw.nom) ? raw.nom : [];
+  const nom = fields.filter((x) => !FICHE_FIXED.includes(x.key) && wanted.includes(x.key)).map((x) => x.key);
+  return { v: 1, next: Math.max(1, asked, biggest + 1), fields, nom };
+}
+
+export const DEFAULT_FICHE = normalizeFiche({});
+
+const customCount = (f) => f.fields.filter((x) => isCustomKey(x.key)).length;
+const mapField = (f, key, change) => normalizeFiche({ ...f, fields: f.fields.map((x) => (x.key === key ? { ...x, ...change } : x)) });
+
+export function addCustomField(f, label) {
+  const cur = normalizeFiche(f);
+  if (customCount(cur) >= MAX_CUSTOM) return cur;
+  return normalizeFiche({ ...cur, next: cur.next + 1, fields: [...cur.fields, { key: `x${cur.next}`, label, visible: true }] });
+}
+
+export function renameField(f, key, label) {
+  return mapField(normalizeFiche(f), key, { label });
+}
+
+export function setFieldVisible(f, key, visible) {
+  const cur = normalizeFiche(f);
+  return FICHE_FIXED.includes(key) ? cur : mapField(cur, key, { visible: !!visible });
+}
+
+export function moveField(f, key, delta) {
+  const cur = normalizeFiche(f);
+  const i = cur.fields.findIndex((x) => x.key === key);
+  const j = i + (delta < 0 ? -1 : 1);
+  if (i < 0 || FICHE_FIXED.includes(key) || j < FICHE_FIXED.length || j >= cur.fields.length) return cur;
+  const fields = cur.fields.slice();
+  [fields[i], fields[j]] = [fields[j], fields[i]];
+  return normalizeFiche({ ...cur, fields });
+}
+
+export function removeCustomField(f, key) {
+  const cur = normalizeFiche(f);
+  if (!isCustomKey(key)) return cur;
+  return normalizeFiche({ ...cur, fields: cur.fields.filter((x) => x.key !== key), nom: cur.nom.filter((k) => k !== key) });
+}
+
+export function setNameField(f, key, on) {
+  const cur = normalizeFiche(f);
+  if (FICHE_FIXED.includes(key)) return cur;
+  const nom = on ? [...cur.nom, key] : cur.nom.filter((k) => k !== key);
+  return normalizeFiche({ ...cur, nom });
+}
+
+export function fieldValue(b, key) {
+  const v = isCustomKey(key) ? b?.champs?.[key] : b?.[key];
+  return v == null ? '' : String(v).trim();
+}
+
+export function mergeChamps(old, values) {
+  const merged = Object.fromEntries(Object.entries({ ...old, ...values }).filter(([, v]) => v != null && v !== ''));
+  return Object.keys(merged).length ? merged : undefined;
+}
+
+export function splitChampValues(draft) {
+  const fields = {}, champs = {};
+  for (const [k, v] of Object.entries(draft || {})) {
+    if (k.startsWith('champ_x')) champs[k.slice(6)] = v;
+    else fields[k] = v;
+  }
+  return { fields, champs };
+}
+
+const visibleFields = (f) => f.fields.filter((x) => x.visible);
+
+export function displayName(f, b) {
+  const shown = new Set(visibleFields(f).map((x) => x.key));
+  const extra = f.nom.filter((k) => shown.has(k)).map((k) => fieldValue(b, k)).filter(Boolean);
+  return [fieldValue(b, 'nom'), ...extra].filter(Boolean).join(NAME_SEPARATOR);
+}
+
+export function ficheRows(f, b) {
+  const unit = { prix: ' €', note: ' / 20' };
+  return visibleFields(f)
+    .filter((x) => !FICHE_FIXED.includes(x.key))
+    .map((x) => ({ key: x.key, label: x.label, value: fieldValue(b, x.key) }))
+    .filter((r) => r.value)
+    .map((r) => ({ ...r, value: r.value + (unit[r.key] || '') }));
+}
+
+export function searchText(f, b) {
+  const values = visibleFields(f).filter((x) => x.key !== 'couleur' && x.key !== 'nom').map((x) => fieldValue(b, x.key));
+  return [fieldValue(b, 'nom'), ...values].filter(Boolean).join(' ');
+}
+
+export function fillableFields(f) {
+  const shown = visibleFields(f);
+  return {
+    standard: FILLABLE_STANDARD.filter((k) => shown.some((x) => x.key === k)),
+    custom: shown.filter((x) => isCustomKey(x.key)).map((x) => ({ key: x.key, label: x.label })),
+  };
+}
+
+export function ficheFromBackup(raw) {
+  return isPlainObject(raw) && Array.isArray(raw.fields) ? normalizeFiche(raw) : null;
+}
