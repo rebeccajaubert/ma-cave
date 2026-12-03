@@ -1,10 +1,10 @@
-import { forget, forgetQuestion, memoryRows, slotId, parseId, caseIdOf, qty, BOTTLE_D, pileOf, moveCase, undoMoveCase, norm, esc, suggestionsFor, fieldValue, isCustomKey, mergeChamps, splitChampValues, champsChanges, FICHE_FIXED, findKnownWine, inheritableFields, clamp, placeLost, undoPlaceLost, realRecordCount, totalBottles, normalizeConfig, stepProblem, problemText, newRackKey, findFreeSpot } from './lib.js';
+import { forget, forgetQuestion, memoryRows, slotId, parseId, caseIdOf, qty, BOTTLE_D, pileOf, moveCase, undoMoveCase, norm, esc, suggestionsFor, fieldValue, ficheRows, isCustomKey, mergeChamps, splitChampValues, champsChanges, FICHE_FIXED, FICHE_STANDARD, findKnownWine, inheritableFields, clamp, placeLost, undoPlaceLost, realRecordCount, totalBottles, normalizeConfig, stepProblem, problemText, newRackKey, findFreeSpot } from './lib.js';
 import { getApiKey, cleanApiKey, setApiKey, clearApiKey } from './scan.js';
 import { canRecord, checkScanKey, markHand, runScan, runVoice, showCorrectionsList, showScanSettings, showVoiceZone, startVoice, stopVoice, voice } from './autofill.js';
 import { exportData, restoreCopy, showCopies } from './backup.js';
 import { correctionDraft, correctionSnapshot, getMemory, learnFromSave, restoreCorrections, saveMemory } from './corrections.js';
 import { WINE_FIELDS, addToCase, capacityOf, isCasesRack, locText, removeBottles, styleOf, wineOf } from './cases.js';
-import { getFiche } from './fiche.js';
+import { getFiche, isShown, nameOf } from './fiche.js';
 import { DEV, TYPES, allBottles, bottleAt, colNo, config, deleteRecord, rackName, persistBatch, records, saveRecord, saved, typeOf, writeConfig } from './data.js';
 import { clearDemo, seedDemo } from './demo.js';
 import { clearPart, confirmConfigChange, pickStyle, removeRack, showAddRack, showConfig, showLayoutMenu, showInstall, showInventory, showMenu, showRackTools, showSettings, showSoon, showWelcome, stepTool } from './menu.js';
@@ -109,9 +109,9 @@ function showCase(caseId, hl = null) {
   const lost = bottleAt(caseId);
   openSheet(`${rackName(k)} · colonne ${colNo(k, c)} · rangée ${r + 1}`, `
     <div class="list">${[...groups.values()].map((g) => `<button class="row" data-hl="${g.map((b) => b.id).join(',')}"><span class="dot" style="background:${typeOf(g[0]).css}"></span>
-      <span class="main"><div class="n">${esc(g[0].nom || 'Sans nom')}</div><div class="s">${esc(g[0].appellation || '')}</div></span>
-      <span class="y">${esc(g[0].millesime || '')} <small>×${g.length}</small></span></button>`).join('') || '<div class="empty">Cette case est vide.</div>'}</div>
-    ${lost ? `<p class="help"><b>À ranger :</b> ${qty(lost)} × ${esc(lost.nom || 'Sans nom')}${lost.millesime ? ' ' + esc(lost.millesime) : ''} (il n'y avait plus de place dans cette case).</p>
+      <span class="main"><div class="n">${esc(nameOf(g[0]) || 'Sans nom')}</div><div class="s">${esc(isShown('appellation') ? g[0].appellation || '' : '')}</div></span>
+      <span class="y">${esc(isShown('millesime') ? g[0].millesime || '' : '')} <small>×${g.length}</small></span></button>`).join('') || '<div class="empty">Cette case est vide.</div>'}</div>
+    ${lost ? `<p class="help"><b>À ranger :</b> ${qty(lost)} × ${esc(nameOf(lost) || 'Sans nom')}${lost.millesime && isShown('millesime') ? ' ' + esc(lost.millesime) : ''} (il n'y avait plus de place dans cette case).</p>
       <div class="btns"><button class="btn" data-act="lost-place">Les ranger dans cette case</button><button class="btn danger" data-act="lost-remove">Les retirer</button></div>` : ''}
     ${pile.length > cap ? `<p class="help"><b>${pile.length - cap} bouteille${pile.length - cap > 1 ? 's' : ''} de trop</b> pour cette case : ${pile.length - cap > 1 ? 'elles ne sont pas dessinées' : 'elle n\'est pas dessinée'}. Déplacez-en ou agrandissez la case.</p>
       <div class="btns"><button class="btn" data-act="over-show">Voir la bouteille en trop</button></div>` : ''}
@@ -160,19 +160,24 @@ function showUnknown(id) {
     <p class="help">Cet emplacement n'a pas encore de fiche : la bouteille n'a donc pas d'étiquette et n'apparaît pas dans le casier.</p>
     <div class="btns"><button class="btn primary block" data-act="add">Enregistrer cette bouteille</button></div>`);
 }
+const SHORT_LABEL = { apogee: 'À boire', prix: 'Prix', note: 'Note' };
+function detailLabel({ key, label }) {
+  const standard = FICHE_STANDARD.find((x) => x.key === key);
+  return standard && standard.label === label ? SHORT_LABEL[key] || label : label;
+}
 function showCard(b) {
   const t = typeOf(b), q = qty(b), f = [];
   const add = (k, v) => v && f.push(`<dt>${k}</dt><dd>${esc(v)}</dd>`);
-  add('Couleur', t.nom); add('Millésime', b.millesime); add('Appellation', b.appellation); add('Région', b.region);
-  add('Cépage', b.cepage); add('À boire', b.apogee); add('Prix', b.prix && `${b.prix} €`); add('Note', b.note && `${b.note} / 20`);
+  add('Couleur', t.nom);
+  for (const row of ficheRows(getFiche(), b)) if (row.key !== 'commentaire') add(detailLabel(row), row.value);
   add('Quantité', q > 1 ? `${q} bouteilles dans cette ${styleOf(parseId(b.id).k).lieu}` : '');
   const undrawn = parseId(b.id).u && !bottleLocal(b);
-  openSheet(`${b.nom || 'Sans nom'}${b.millesime ? ' · ' + b.millesime : ''}`, `
+  openSheet(`${nameOf(b) || 'Sans nom'}${b.millesime && isShown('millesime') ? ' · ' + b.millesime : ''}`, `
     <div class="loc">${locText(b.id)}</div>
     ${undrawn ? '<p class="help">Cette bouteille n\'est pas dessinée dans la maquette : sa case n\'a plus assez de places (ou le rangement a changé). Vous pouvez la déplacer ou la retirer.</p>' : ''}
     ${b.photo ? `<img class="photo" src="${esc(b.photo)}" alt="Étiquette">` : ''}
     <dl class="facts">${f.join('')}</dl>
-    ${b.commentaire ? `<p class="note">${esc(b.commentaire)}</p>` : ''}
+    ${b.commentaire && isShown('commentaire') ? `<p class="note">${esc(b.commentaire)}</p>` : ''}
     <div class="btns">
       <button class="btn primary block" data-act="edit">Modifier la fiche</button>
       <button class="btn" data-act="copy">J'ai la même ailleurs</button>
@@ -283,7 +288,7 @@ export function prefillFromKnown(form) {
     const el = form.elements[k]; if (k !== 'couleur' && el && inherit[k] && !el.value.trim()) { el.value = inherit[k]; n++; }
   }
   if (inherit.couleur && !form.dataset.colorTouched && !bottleAt(id)) { setChip(inherit.couleur); n++; }
-  if (n) toast(`Infos reprises de « ${known.nom} »`);
+  if (n) toast(`Infos reprises de « ${nameOf(known)} »`);
 }
 
 $('sheetBody').addEventListener('click', async (e) => {
@@ -310,7 +315,7 @@ $('sheetBody').addEventListener('click', async (e) => {
   else if (act === 'voice') { if (voice) stopVoice(true); else startVoice(); }
   else if (act === 'voice-text') runVoice({ text: $('voiceText')?.value || '' });
   else if ((act === 'drink' || act === 'remove') && parseId(id).u) {
-    if (!await ask(`Retirer « ${b.nom} » de la cave ? Sa fiche sera supprimée, et les bouteilles posées dessus descendront d'une place.`, 'Retirer')) return;
+    if (!await ask(`Retirer « ${nameOf(b)} » de la cave ? Sa fiche sera supprimée, et les bouteilles posées dessus descendront d'une place.`, 'Retirer')) return;
     if (await removeBottles([id], 'Bouteille retirée')) { if (racks[parseId(id).k]?.isCases) showCase(caseIdOf(id)); else closeSheet(); }
   }
   else if (act === 'move-case') {
@@ -341,7 +346,7 @@ $('sheetBody').addEventListener('click', async (e) => {
   }
   else if (act === 'lost-remove') {
     const caseId = selected?.caseId, lost = caseId && bottleAt(caseId); if (!lost) return;
-    if (!await ask(qty(lost) > 1 ? `Retirer ces ${qty(lost)} bouteilles « ${lost.nom || 'Sans nom'} » de la cave ?` : `Retirer la bouteille « ${lost.nom || 'Sans nom'} » de la cave ?`, 'Retirer')) return;
+    if (!await ask(qty(lost) > 1 ? `Retirer ces ${qty(lost)} bouteilles « ${nameOf(lost) || 'Sans nom'} » de la cave ?` : `Retirer la bouteille « ${nameOf(lost) || 'Sans nom'} » de la cave ?`, 'Retirer')) return;
     if (!await deleteRecord(lost.id)) return;
     refresh(); showCase(caseId); offerUndo('Bouteilles retirées', [lost]);
   }
@@ -350,7 +355,7 @@ $('sheetBody').addEventListener('click', async (e) => {
   }
   else if (act === 'drink' && qty(b) > 1) { const after = { ...b, quantite: qty(b) - 1 }; if (await saveRecord(after)) { refresh(); reselect(); offerUndo('Une bouteille de moins', [b], [after]); } }
   else if (act === 'drink' || act === 'remove') {
-    if (!await ask(`Retirer « ${b.nom} » de la cave ? Sa fiche sera supprimée.`)) return;
+    if (!await ask(`Retirer « ${nameOf(b)} » de la cave ? Sa fiche sera supprimée.`)) return;
     if (!await deleteRecord(id)) return;
     refresh(); closeSheet(); offerUndo('Bouteille retirée', [b]);
   }
@@ -529,7 +534,7 @@ function updateBanner() {
 
   $('bannerDone').textContent = mode.type === 'move-case' ? 'Annuler' : 'Terminé';
   if (mode.type === 'move-case') { $('bannerText').textContent = `Touchez la case où déplacer ${mode.n > 1 ? `ces ${mode.n} bouteilles` : 'cette bouteille'}`; return; }
-  const nom = mode.source.nom || 'cette bouteille';
+  const nom = nameOf(mode.source) || 'cette bouteille';
   $('bannerText').textContent = mode.type === 'copy'
     ? `Touchez chaque emplacement où ranger aussi « ${nom} »${mode.added ? ` (${mode.added} ajouté${mode.added > 1 ? 's' : ''})` : ''}`
     : `Touchez le nouvel emplacement de « ${nom} »`;

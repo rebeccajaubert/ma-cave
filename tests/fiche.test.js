@@ -4,7 +4,7 @@ import {
   FICHE_STANDARD, FICHE_FIXED, MAX_CUSTOM, MAX_LABEL, DEFAULT_FICHE, normalizeFiche,
   addCustomField, renameField, setFieldVisible, moveField, removeCustomField, setNameField,
   isCustomKey, fieldValue, mergeChamps, splitChampValues, displayName, ficheRows, searchText,
-  fillableFields, ficheFromBackup, suggestionsFor, suggestions, champsChanges,
+  fillableFields, isFieldVisible, ficheFromBackup, suggestionsFor, suggestions, champsChanges,
 } from '../js/lib.js';
 
 const keys = (f) => f.fields.map((x) => x.key);
@@ -339,4 +339,11 @@ test('champsChanges : seulement les champs personnalisés modifiés, une valeur 
 test('champsChanges : appliqué à une bouteille identique, ses champs cachés restent', () => {
   const twin = { x1: 'a', x5: 'propre au jumeau' };
   assert.deepEqual(mergeChamps(twin, champsChanges({ x1: 'a' }, { x1: 'z' })), { x1: 'z', x5: 'propre au jumeau' });
+});
+
+test('isFieldVisible : vrai pour un champ visible, faux pour un champ caché ou inconnu', () => {
+  const f = setFieldVisible(DEFAULT_FICHE, 'prix', false);
+  assert.equal(isFieldVisible(f, 'millesime'), true);
+  assert.equal(isFieldVisible(f, 'prix'), false);
+  assert.equal(isFieldVisible(f, 'x9'), false);
 });

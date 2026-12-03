@@ -1130,6 +1130,10 @@ export function splitChampValues(draft) {
 
 const visibleFields = (f) => f.fields.filter((x) => x.visible);
 
+export function isFieldVisible(f, key) {
+  return visibleFields(f).some((x) => x.key === key);
+}
+
 export function displayName(f, b) {
   const shown = new Set(visibleFields(f).map((x) => x.key));
   const extra = f.nom.filter((k) => shown.has(k)).map((k) => fieldValue(b, k)).filter(Boolean);

@@ -1,13 +1,14 @@
-import { norm, parseId, qty, caseIdOf, esc, racksFromEntrance, rackLabel, STYLES } from './lib.js';
+import { norm, parseId, qty, caseIdOf, esc, racksFromEntrance, rackLabel, searchText, STYLES } from './lib.js';
 import { stopVoice } from './autofill.js';
 import { locShort } from './cases.js';
 import { allBottles, bottleAt, config, typeOf } from './data.js';
+import { getFiche, isShown, nameOf } from './fiche.js';
 import { endLayout } from './layout.js';
 import { adjust, endAdjust, layoutMode, hideHero, highlighted, inRack, picked, setHighlight, setPicked, showOverview, showRack } from './scene.js';
 import { closeSheet, goTo, newScanToken, openSheet } from './sheet.js';
 import { $ } from './util.js';
 
-function haystack(b) { return norm([b.nom, b.millesime, b.appellation, b.region, b.cepage, typeOf(b).nom, b.commentaire].join(' ')); }
+function haystack(b) { return norm(`${searchText(getFiche(), b)} ${typeOf(b).nom}`); }
 export function sortBottles(a, b) { return norm(a.nom).localeCompare(norm(b.nom)) || String(a.millesime).localeCompare(String(b.millesime)) || a.id.localeCompare(b.id); }
 export function groupRows(list) {
   const out = [], seen = new Map();
@@ -21,8 +22,8 @@ export function groupRows(list) {
 function outOfLayout(id) { const { k, c, r } = parseId(id); return !inRack(k, c, r); }
 export function rowHtml({ b, ids, n }) {
   return `<button class="row" data-goto="${b.id}" data-ids="${ids.join(',')}"><span class="dot" style="background:${typeOf(b).css}"></span>
-    <span class="main"><div class="n">${esc(b.nom || 'Sans nom')}</div><div class="s">${esc(b.appellation ? b.appellation + ' — ' : '')}${esc(locShort(b.id))}${b.aRanger ? ' · <b>à ranger</b>' : ''}${outOfLayout(b.id) ? ' · <b>hors du rangement actuel</b>' : ''}</div></span>
-    <span class="y">${esc(b.millesime || '')}${n > 1 ? ` <small>×${n}</small>` : ''}</span></button>`;
+    <span class="main"><div class="n">${esc(nameOf(b) || 'Sans nom')}</div><div class="s">${esc(b.appellation && isShown('appellation') ? b.appellation + ' — ' : '')}${esc(locShort(b.id))}${b.aRanger ? ' · <b>à ranger</b>' : ''}${outOfLayout(b.id) ? ' · <b>hors du rangement actuel</b>' : ''}</div></span>
+    <span class="y">${esc(isShown('millesime') ? b.millesime || '' : '')}${n > 1 ? ` <small>×${n}</small>` : ''}</span></button>`;
 }
 export function runSearch(show = true) {
   const q = norm($('search').value.trim()); $('searchClear').hidden = !q;

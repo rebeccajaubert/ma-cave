@@ -1,4 +1,4 @@
-import { displayName, normalizeFiche } from './lib.js';
+import { displayName, isFieldVisible, normalizeFiche } from './lib.js';
 
 export const FICHE_KEY = 'cave-fiche';
 
@@ -22,4 +22,8 @@ export function saveFiche(layout) {
 
 export function nameOf(b) {
   return displayName(getFiche(), b) || b?.nom || '';
+}
+
+export function isShown(key) {
+  return isFieldVisible(getFiche(), key);
 }
