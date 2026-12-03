@@ -267,3 +267,28 @@ test('ficheFromBackup : null si ce n\'est pas une fiche, sinon la fiche normalis
   assert.deepEqual(ficheFromBackup(JSON.parse(JSON.stringify(f))), f);
   assert.deepEqual(ficheFromBackup({ fields: [] }), DEFAULT_FICHE);
 });
+
+test('normalizeFiche : un JSON relu du disque avec tous les champs standard une seule fois et nom vide', () => {
+  const f = normalizeFiche(JSON.parse('{"v":1,"fields":[{"key":"prix"}],"nom":["zz"]}'));
+  assert.deepEqual(keys(f).slice().sort(), FICHE_STANDARD.map((s) => s.key).sort());
+  assert.equal(keys(f).filter((k) => k === 'prix').length, 1);
+  assert.deepEqual(f.nom, []);
+});
+
+test('mergeChamps : une valeur undefined ou null dans les nouvelles ne supprime pas l\'ancienne', () => {
+  assert.deepEqual(mergeChamps({ x1: 'a', x2: 'b' }, { x1: undefined, x2: null }), { x1: 'a', x2: 'b' });
+  assert.deepEqual(mergeChamps({ x1: 'a', x2: 'b' }, { x1: '', x2: 'c' }), { x2: 'c' });
+  assert.equal(mergeChamps({ x1: 'a' }, { x1: '' }), undefined);
+});
+
+test('normalizeFiche : une clé personnalisée de plus de 6 chiffres est écartée, l\'ajout reste possible', () => {
+  const huge = `x${'9'.repeat(400)}`;
+  const f = normalizeFiche({ fields: [{ key: huge, label: 'Énorme' }, { key: 'x1234567', label: 'Trop long' }, { key: 'x999999', label: 'Limite' }] });
+  assert.ok(!keys(f).includes(huge));
+  assert.ok(!keys(f).includes('x1234567'));
+  assert.ok(keys(f).includes('x999999'));
+  assert.ok(Number.isFinite(f.next));
+  const g = addCustomField(normalizeFiche({ fields: [{ key: huge, label: 'Énorme' }] }), 'Cuvée');
+  assert.ok(keys(g).includes('x1'));
+  assert.equal(labelOf(g, 'x1'), 'Cuvée');
+});

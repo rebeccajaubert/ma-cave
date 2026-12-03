@@ -1008,7 +1008,7 @@ export const FICHE_FIXED = ['nom', 'couleur'];
 export const MAX_CUSTOM = 12;
 export const MAX_LABEL = 40;
 const FILLABLE_STANDARD = ['millesime', 'apogee', 'appellation', 'region', 'cepage', 'prix', 'note', 'commentaire'];
-const CUSTOM_KEY_RE = /^x\d+$/;
+const CUSTOM_KEY_RE = /^x\d{1,6}$/;
 const NAME_SEPARATOR = ' – ';
 
 export const isCustomKey = (key) => typeof key === 'string' && CUSTOM_KEY_RE.test(key);
@@ -1092,7 +1092,12 @@ export function fieldValue(b, key) {
 }
 
 export function mergeChamps(old, values) {
-  const merged = Object.fromEntries(Object.entries({ ...old, ...values }).filter(([, v]) => v != null && v !== ''));
+  const merged = { ...old };
+  for (const [k, v] of Object.entries(values || {})) {
+    if (v === '') delete merged[k];
+    else if (v != null) merged[k] = v;
+  }
+  for (const k of Object.keys(merged)) if (merged[k] == null || merged[k] === '') delete merged[k];
   return Object.keys(merged).length ? merged : undefined;
 }
 
