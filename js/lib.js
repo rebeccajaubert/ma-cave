@@ -419,7 +419,8 @@ export function mergeVoice(out, { hand, auto, fields }) {
   const set = {}, filled = [];
   for (const f of fields) {
     if (hand.includes(f)) continue;
-    const v = f === 'quantite' ? (out.quantite == null ? '' : String(out.quantite)) : String(out[f] ?? '');
+    const v = f === 'quantite' ? (out.quantite == null ? '' : String(out.quantite))
+      : f.startsWith('champ_') ? String(out.champs?.[f.slice(6)] ?? '') : String(out[f] ?? '');
     if (v !== '') { set[f] = v; filled.push(f); } else if (auto.includes(f) && f !== 'couleur') set[f] = '';
   }
   return { set, auto: filled };
