@@ -105,7 +105,7 @@ function showCase(caseId, hl = null) {
   if (view.mode !== 'rack' || view.key !== k) showRack(k);
   if (hl) setHighlight(hl);
   const pile = pileOf(allBottles(), caseId), cap = capacityOf(caseId), groups = new Map();
-  for (const b of pile) { const g = `${norm(b.nom)}|${b.millesime || ''}`; if (!groups.has(g)) groups.set(g, []); groups.get(g).push(b); }
+  for (const b of pile) { const g = `${norm(nameOf(b))}|${b.millesime || ''}`; if (!groups.has(g)) groups.set(g, []); groups.get(g).push(b); }
   const lost = bottleAt(caseId);
   openSheet(`${rackName(k)} · colonne ${colNo(k, c)} · rangée ${r + 1}`, `
     <div class="list">${[...groups.values()].map((g) => `<button class="row" data-hl="${g.map((b) => b.id).join(',')}"><span class="dot" style="background:${typeOf(g[0]).css}"></span>

@@ -14,7 +14,7 @@ export function groupRows(list) {
   const out = [], seen = new Map();
   for (const b of list) {
     if (!parseId(b.id).u) { out.push({ b, ids: [b.id], n: qty(b) }); continue; }
-    const key = `${caseIdOf(b.id)}|${norm(b.nom)}|${b.millesime || ''}`, g = seen.get(key);
+    const key = `${caseIdOf(b.id)}|${norm(nameOf(b))}|${b.millesime || ''}`, g = seen.get(key);
     if (g) { g.ids.push(b.id); g.n++; } else { const ng = { b, ids: [b.id], n: 1 }; seen.set(key, ng); out.push(ng); }
   }
   return out;
