@@ -48,6 +48,7 @@ export function showSettings() {
   closeSheet();
   const demo = [...records.values()].some((b) => b.demo);
   openSheet('Réglages', `
+    ${caveRow('fiche', 'sliders', 'Ma fiche', 'Choisir les champs de la fiche')}
     ${caveRow('scan-settings', 'camera', 'Lecture automatique (photo et voix)', getApiKey() ? 'Activée' : 'Non activée')}
     ${caveRow('import', 'restore', 'Restaurer une sauvegarde')}
     ${copiesInfo.length ? caveRow('snapshots', 'clock', 'Revenir en arrière', 'Copies de sécurité') : ''}

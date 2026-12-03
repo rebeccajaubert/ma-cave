@@ -5,6 +5,7 @@ import {
   addCustomField, renameField, setFieldVisible, moveField, removeCustomField, setNameField,
   isCustomKey, fieldValue, mergeChamps, splitChampValues, displayName, ficheRows, searchText,
   fillableFields, isFieldVisible, ficheFromBackup, suggestionsFor, suggestions, champsChanges,
+  resetFiche, customFieldCount, hasFieldLabel,
 } from '../js/lib.js';
 
 const keys = (f) => f.fields.map((x) => x.key);
@@ -346,4 +347,33 @@ test('isFieldVisible : vrai pour un champ visible, faux pour un champ caché ou 
   assert.equal(isFieldVisible(f, 'millesime'), true);
   assert.equal(isFieldVisible(f, 'prix'), false);
   assert.equal(isFieldVisible(f, 'x9'), false);
+});
+
+test('resetFiche : retour à la fiche d\'origine sans réutiliser une clé déjà donnée', () => {
+  let f = addCustomField(DEFAULT_FICHE, 'Cuvée');
+  f = setFieldVisible(renameField(f, 'nom', 'Domaine'), 'prix', false);
+  f = setNameField(f, 'x1', true);
+  const r = resetFiche(f);
+  assert.deepEqual(r.fields, DEFAULT_FICHE.fields);
+  assert.deepEqual(r.nom, []);
+  assert.equal(r.next, 2);
+  assert.ok(keys(addCustomField(r, 'Lieu-dit')).includes('x2'));
+  assert.deepEqual(resetFiche('n\'importe quoi'), DEFAULT_FICHE);
+});
+
+test('customFieldCount : compte les champs ajoutés', () => {
+  assert.equal(customFieldCount(DEFAULT_FICHE), 0);
+  let f = DEFAULT_FICHE;
+  for (let i = 0; i < MAX_CUSTOM + 2; i++) f = addCustomField(f, `C${i}`);
+  assert.equal(customFieldCount(f), MAX_CUSTOM);
+  assert.equal(customFieldCount(null), 0);
+});
+
+test('hasFieldLabel : même nom sans tenir compte des majuscules, accents et espaces', () => {
+  const f = addCustomField(DEFAULT_FICHE, 'Cuvée');
+  assert.equal(hasFieldLabel(f, '  cuvee '), true);
+  assert.equal(hasFieldLabel(f, 'RÉGION'), true);
+  assert.equal(hasFieldLabel(f, 'Lieu-dit'), false);
+  assert.equal(hasFieldLabel(f, '   '), false);
+  assert.equal(hasFieldLabel(f, undefined), false);
 });

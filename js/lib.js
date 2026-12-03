@@ -1092,6 +1092,19 @@ export function setNameField(f, key, on) {
   return normalizeFiche({ ...cur, nom });
 }
 
+export function resetFiche(f) {
+  return normalizeFiche({ next: normalizeFiche(f).next });
+}
+
+export function customFieldCount(f) {
+  return customCount(normalizeFiche(f));
+}
+
+export function hasFieldLabel(f, label) {
+  const wanted = norm(String(label ?? '').replace(/\s+/g, ' ').trim().slice(0, MAX_LABEL).trim());
+  return !!wanted && normalizeFiche(f).fields.some((x) => norm(x.label) === wanted);
+}
+
 export function fieldValue(b, key) {
   const v = isCustomKey(key) ? b?.champs?.[key] : b?.[key];
   return v == null ? '' : String(v).trim();
