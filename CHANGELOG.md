@@ -3,6 +3,11 @@
 Format inspiré de [Keep a Changelog](https://keepachangelog.com/fr/1.1.0/), versionnement [sémantique](https://semver.org/lang/fr/) :
 `MAJEUR.MINEUR.CORRECTIF`. Le numéro de version est défini dans `version.js` (voir README, « Publier une version »).
 
+## [Non publié]
+
+### Modifié
+- **Dictée sans information utile** : quand l'IA ne trouve rien à mettre dans la fiche, l'écran dit « Je n'ai pas trouvé d'information à ajouter dans la fiche. », puis « Voici ce que j'ai compris : » avec le texte entendu, puis propose de réessayer avec « Reparler » ou de remplir la fiche à la main. Le bouton « Remplir la fiche » n'est plus affiché dans ce cas (il reste caché dans la page). Il reste visible quand on écrit soi-même le texte (micro absent ou refusé).
+
 ## [1.1.2] - 2026-12-02
 
 ### Modifié
