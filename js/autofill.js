@@ -10,7 +10,7 @@ const SCAN_FIELDS = ['nom', 'millesime', 'appellation', 'region', 'cepage'];
 function applyScan(form, out) {
   let n = 0; const set = {};
   for (const k of SCAN_FIELDS) {
-    const el = form.elements[k]; if (out[k] && !el.value.trim()) { el.value = out[k]; set[k] = String(out[k]); n++; }
+    const el = form.elements[k]; if (el && out[k] && !el.value.trim()) { el.value = out[k]; set[k] = String(out[k]); n++; }
   }
   if (out.couleur && !form.dataset.colorTouched && !bottleAt(form.dataset.id)) { setChip(out.couleur); n++; }
   return { n, set };
@@ -30,7 +30,7 @@ export async function runScan() {
     const gone = () => { const f = $('form'); return token !== scanToken || !f || f.dataset.id !== id; };
     if (gone()) return;
 
-    const notes = await correctOut(out, SCAN_FIELDS.filter((k) => !$('form').elements[k].value.trim()), id);
+    const notes = await correctOut(out, SCAN_FIELDS.filter((k) => $('form').elements[k] && !$('form').elements[k].value.trim()), id);
     if (gone()) return;
     const f = $('form'), { n, set } = applyScan(f, out);
     const corrected = showCorrections(f, pickSet(notes, set));

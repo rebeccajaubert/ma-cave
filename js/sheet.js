@@ -1,9 +1,10 @@
-import { forget, forgetQuestion, memoryRows, slotId, parseId, caseIdOf, qty, BOTTLE_D, pileOf, moveCase, undoMoveCase, norm, esc, suggestions, findKnownWine, inheritableFields, clamp, placeLost, undoPlaceLost, realRecordCount, totalBottles, normalizeConfig, stepProblem, problemText, newRackKey, findFreeSpot } from './lib.js';
+import { forget, forgetQuestion, memoryRows, slotId, parseId, caseIdOf, qty, BOTTLE_D, pileOf, moveCase, undoMoveCase, norm, esc, suggestionsFor, fieldValue, isCustomKey, mergeChamps, splitChampValues, champsChanges, FICHE_FIXED, findKnownWine, inheritableFields, clamp, placeLost, undoPlaceLost, realRecordCount, totalBottles, normalizeConfig, stepProblem, problemText, newRackKey, findFreeSpot } from './lib.js';
 import { getApiKey, cleanApiKey, setApiKey, clearApiKey } from './scan.js';
 import { canRecord, checkScanKey, markHand, runScan, runVoice, showCorrectionsList, showScanSettings, showVoiceZone, startVoice, stopVoice, voice } from './autofill.js';
 import { exportData, restoreCopy, showCopies } from './backup.js';
 import { correctionDraft, correctionSnapshot, getMemory, learnFromSave, restoreCorrections, saveMemory } from './corrections.js';
 import { WINE_FIELDS, addToCase, capacityOf, isCasesRack, locText, removeBottles, styleOf, wineOf } from './cases.js';
+import { getFiche } from './fiche.js';
 import { DEV, TYPES, allBottles, bottleAt, colNo, config, deleteRecord, rackName, persistBatch, records, saveRecord, saved, typeOf, writeConfig } from './data.js';
 import { clearDemo, seedDemo } from './demo.js';
 import { clearPart, confirmConfigChange, pickStyle, removeRack, showAddRack, showConfig, showLayoutMenu, showInstall, showInventory, showMenu, showRackTools, showSettings, showSoon, showWelcome, stepTool } from './menu.js';
@@ -187,10 +188,9 @@ function showForm(id, draft = null) {
 
   const existing = inCase && !fu ? null : bottleAt(id), b = draft ?? existing ?? { couleur: 'rouge', quantite: inCase ? 1 : st.defaut };
   draftPhoto = b.photo || null;
-  const v = (k) => esc(b[k] ?? ''), hasKey = !!getApiKey();
-  const known = allBottles().filter((x) => x.id !== id);
-
-  const options = (field) => suggestions(known, field).slice(0, 200).map((x) => `<option value="${esc(x)}"></option>`).join('');
+  const hasKey = !!getApiKey(), fiche = getFiche(), label = (k) => esc(fiche.fields.find((x) => x.key === k).label);
+  const known = allBottles().filter((x) => x.id !== id), shown = fiche.fields.filter((x) => x.visible && !FICHE_FIXED.includes(x.key));
+  const datalist = (key) => `<datalist id="${listId(key)}">${suggestionsFor(known, key).slice(0, 200).map((x) => `<option value="${esc(x)}"></option>`).join('')}</datalist>`;
   openSheet(existing ? 'Modifier la fiche' : inCase ? 'Ajouter des bouteilles' : 'Nouvelle fiche', `
     <form id="form" data-id="${id}" autocomplete="off">
       <div class="loc">${locText(id)}</div>
@@ -205,8 +205,8 @@ function showForm(id, draft = null) {
         <div id="voiceZone"></div>
         <div id="scanStatus" class="scan" role="status" aria-live="polite">${hasKey ? '' : 'Astuce : activez « Lecture automatique » (menu, « Réglages ») pour remplir la fiche à partir d\'une photo ou de la voix.'}</div>
       </div>
-      <label>Nom / Domaine / Château<input name="nom" list="dl-nom" value="${v('nom')}" placeholder="Château Margaux" required></label>
-      <div class="field">Couleur
+      <label>${label('nom')}<input name="nom" list="dl-nom" value="${esc(fieldValue(b, 'nom'))}" placeholder="Château Margaux" required></label>
+      <div class="field">${label('couleur')}
         <div class="chips" id="chips">${Object.entries(TYPES).map(([k, t]) =>
           `<button type="button" class="chip${(b.couleur || 'rouge') === k ? ' on' : ''}" data-couleur="${k}"><span class="dot" style="background:${t.css}"></span>${t.nom}</button>`).join('')}</div>
       </div>
@@ -217,22 +217,8 @@ function showForm(id, draft = null) {
           <button type="button" class="btn" data-step="1" aria-label="Une bouteille de plus">+</button>
         </div>
       </div>`}
-      <div class="two">
-        <label>Millésime<input name="millesime" value="${v('millesime')}" inputmode="numeric" pattern="[0-9]*" maxlength="4" placeholder="2015"></label>
-        <label>À boire jusqu'en<input name="apogee" value="${v('apogee')}" placeholder="2030"></label>
-      </div>
-      <label>Appellation<input name="appellation" list="dl-appellation" value="${v('appellation')}" placeholder="Margaux"></label>
-      <div class="two">
-        <label>Région<input name="region" list="dl-region" value="${v('region')}" placeholder="Bordeaux"></label>
-        <label>Cépage<input name="cepage" list="dl-cepage" value="${v('cepage')}" placeholder="Cabernet…"></label>
-      </div>
-      <div class="two">
-        <label>Prix (€)<input name="prix" value="${v('prix')}" inputmode="decimal"></label>
-        <label>Note (/20)<input name="note" value="${v('note')}" inputmode="decimal"></label>
-      </div>
-      <label>Commentaires<textarea name="commentaire" placeholder="Offerte par…, à ouvrir pour…">${v('commentaire')}</textarea></label>
-      <datalist id="dl-nom">${options('nom')}</datalist><datalist id="dl-appellation">${options('appellation')}</datalist>
-      <datalist id="dl-region">${options('region')}</datalist><datalist id="dl-cepage">${options('cepage')}</datalist>
+      ${shown.map((x) => fieldHtml(x, b)).join('')}
+      ${['nom', ...shown.map((x) => x.key).filter(hasList)].map(datalist).join('')}
       <div class="btns">
         <button type="button" class="btn" data-act="cancel">Annuler</button>
         <button type="submit" name="after" value="save" class="btn primary">Enregistrer</button>
@@ -246,9 +232,28 @@ function showForm(id, draft = null) {
   if (b._voice) showVoiceZone(b._voice, '', { hidden: canRecord() });
   if (draft) restoreCorrections($('form'), draft);
 }
+const LISTED = ['nom', 'appellation', 'region', 'cepage'];
+const FIELD_ATTRS = {
+  millesime: 'inputmode="numeric" pattern="[0-9]*" maxlength="4" placeholder="2015"',
+  apogee: 'placeholder="2030"',
+  appellation: 'list="dl-appellation" placeholder="Margaux"',
+  region: 'list="dl-region" placeholder="Bordeaux"',
+  cepage: 'list="dl-cepage" placeholder="Cabernet…"',
+  prix: 'inputmode="decimal"',
+  note: 'inputmode="decimal"',
+};
+const hasList = (key) => LISTED.includes(key) || isCustomKey(key);
+const listId = (key) => (isCustomKey(key) ? `dl-champ_${key}` : `dl-${key}`);
+function fieldHtml(x, b) {
+  const label = esc(x.label), value = esc(fieldValue(b, x.key));
+  if (x.key === 'commentaire') return `<label>${label}<textarea name="commentaire" placeholder="Offerte par…, à ouvrir pour…">${value}</textarea></label>`;
+  if (isCustomKey(x.key)) return `<label>${label}<input name="champ_${x.key}" list="${listId(x.key)}" value="${value}"></label>`;
+  return `<label>${label}<input name="${x.key}" ${FIELD_ATTRS[x.key] || ''} value="${value}"></label>`;
+}
 function formDraft() {
   const f = $('form'); if (!f) return null;
-  const d = Object.fromEntries(new FormData(f).entries());
+  const { fields, champs } = splitChampValues(Object.fromEntries(new FormData(f).entries()));
+  const d = { ...fields, champs };
   d.couleur = f.querySelector('.chip.on')?.dataset.couleur || 'rouge';
   d._touched = f.dataset.colorTouched === '1';
   d._hand = f.dataset.hand || ''; d._auto = f.dataset.auto || ''; d._voice = $('voiceText')?.value || '';
@@ -268,12 +273,14 @@ export const reselect = () => !selected ? closeSheet()
 export const setChip = (couleur) => $('chips')?.querySelectorAll('.chip').forEach((c) => c.classList.toggle('on', c.dataset.couleur === couleur));
 
 export function prefillFromKnown(form) {
-  const id = form.dataset.id, known = findKnownWine(allBottles().filter((x) => x.id !== id), form.elements.nom.value, form.elements.millesime.value);
+  const id = form.dataset.id, year = form.elements.millesime?.value || '';
+  const known = findKnownWine(allBottles().filter((x) => x.id !== id), form.elements.nom?.value, year);
   if (!known) return;
-  const inherit = inheritableFields(known, form.elements.millesime.value);
+  const inherit = inheritableFields(known, year);
+  for (const x of getFiche().fields) if (isCustomKey(x.key)) inherit[`champ_${x.key}`] = fieldValue(known, x.key);
   let n = 0;
-  for (const k of ['appellation', 'region', 'cepage', 'apogee', 'prix']) {
-    const el = form.elements[k]; if (inherit[k] && !el.value.trim()) { el.value = inherit[k]; n++; }
+  for (const k of Object.keys(inherit)) {
+    const el = form.elements[k]; if (k !== 'couleur' && el && inherit[k] && !el.value.trim()) { el.value = inherit[k]; n++; }
   }
   if (inherit.couleur && !form.dataset.colorTouched && !bottleAt(id)) { setChip(inherit.couleur); n++; }
   if (n) toast(`Infos reprises de « ${known.nom} »`);
@@ -422,12 +429,13 @@ $('sheetBody').addEventListener('submit', async (e) => {
   if (e.target.id === 'form') {
     const id = e.target.dataset.id, old = bottleAt(id), more = e.submitter?.value === 'more';
     const d = Object.fromEntries(Object.entries(formDraft()).filter(([k]) => !k.startsWith('_')));
-    for (const k in d) d[k] = String(d[k]).trim();
+    for (const k in d) if (k !== 'champs') d[k] = String(d[k]).trim();
+    d.champs = Object.fromEntries(Object.entries(d.champs).map(([k, v]) => [k, String(v).trim()]));
     if (!d.nom) return toast('Indiquez au moins le nom');
     const snap = correctionSnapshot(e.target);
     if (isCasesRack(parseId(id).k)) { await submitCaseForm(id, d, more, snap); return; }
-    const rec = { ...old, ...d, quantite: qty(d), id, photo: draftPhoto, ajout: old?.ajout || Date.now() };
-    delete rec.vide; delete rec.demo;
+    const rec = { ...old, ...d, champs: mergeChamps(old?.champs, d.champs), quantite: qty(d), id, photo: draftPhoto, ajout: old?.ajout || Date.now() };
+    delete rec.vide; delete rec.demo; if (rec.champs === undefined) delete rec.champs;
     if (!await saveRecord(rec)) return;
     learnFromSave(snap, rec);
     refresh(); const { k, c, r } = parseId(id); selectSlot(k, c, r); saved('Fiche enregistrée');
@@ -468,8 +476,9 @@ async function leaveConfigForm(what) {
 }
 
 async function submitCaseForm(id, d, more, snap) {
-  const wine = wineOf({ ...d, photo: draftPhoto });
+  const wineWith = (champs) => wineOf({ ...d, champs, photo: draftPhoto });
   if (!parseId(id).u) {
+    const wine = wineWith(mergeChamps(undefined, d.champs));
     const n = qty(d), added = await addToCase(id, wine, n); if (!added) return;
     learnFromSave(snap, wine);
     refresh(); showCase(id, added.map((b) => b.id)); saved(n > 1 ? `${n} bouteilles ajoutées` : 'Bouteille ajoutée');
@@ -477,12 +486,17 @@ async function submitCaseForm(id, d, more, snap) {
     return;
   }
   const old = bottleAt(id); if (!old) return closeSheet();
-  const rec = { ...old, ...wine, id, pile: old.pile }; delete rec.demo;
-  const changed = WINE_FIELDS.filter((f) => (rec[f] ?? '') !== (old[f] ?? ''));
+  const champs = mergeChamps(old.champs, d.champs), rec = { ...old, ...wineWith(champs), id, pile: old.pile };
+  delete rec.demo; if (!champs) delete rec.champs;
+  const champEdits = champsChanges(old.champs, rec.champs);
+  const changed = WINE_FIELDS.filter((f) => (f === 'champs' ? Object.keys(champEdits).length > 0 : (rec[f] ?? '') !== (old[f] ?? '')));
   const twins = pileOf(allBottles(), caseIdOf(id)).filter((x) => x.id !== id && norm(x.nom) === norm(old.nom) && (x.millesime || '') === (old.millesime || ''));
   let others = [];
   if (changed.length && twins.length && await ask(`Appliquer aussi ces changements aux ${twins.length} autre${twins.length > 1 ? 's' : ''} bouteille${twins.length > 1 ? 's' : ''} identique${twins.length > 1 ? 's' : ''} (même vin, même millésime) de cette case ?`, 'Oui, à toutes', 'Non, celle-ci')) {
-    others = twins.map((x) => { const y = { ...x }; for (const f of changed) y[f] = rec[f]; delete y.demo; return y; });
+    others = twins.map((x) => {
+      const y = { ...x }; for (const f of changed) y[f] = f === 'champs' ? mergeChamps(x.champs, champEdits) : rec[f];
+      if (y.champs === undefined) delete y.champs; delete y.demo; return y;
+    });
   }
   if (!await persistBatch([rec, ...others], [])) return;
   learnFromSave(snap, rec);

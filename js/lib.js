@@ -192,9 +192,13 @@ export function caveSummary(bottles, free) {
 }
 
 export function suggestions(list, field) {
+  return rankByFrequency(list.map((b) => b[field]));
+}
+
+function rankByFrequency(values) {
   const count = new Map();
-  for (const b of list) {
-    const text = String(b[field] ?? '').trim();
+  for (const value of values) {
+    const text = String(value ?? '').trim();
     if (!text) continue;
     const key = norm(text), cur = count.get(key);
     if (cur) cur.n++; else count.set(key, { text, n: 1 });
@@ -1010,6 +1014,7 @@ export const MAX_LABEL = 40;
 const FILLABLE_STANDARD = ['millesime', 'apogee', 'appellation', 'region', 'cepage', 'prix', 'note', 'commentaire'];
 const CUSTOM_KEY_RE = /^x\d{1,6}$/;
 const NAME_SEPARATOR = ' – ';
+const MAX_NEXT = 999999;
 
 export const isCustomKey = (key) => typeof key === 'string' && CUSTOM_KEY_RE.test(key);
 const isPlainObject = (v) => !!v && typeof v === 'object' && !Array.isArray(v);
@@ -1040,7 +1045,7 @@ export function normalizeFiche(raw) {
   const asked = isPlainObject(raw) && Number.isInteger(raw.next) ? raw.next : 1;
   const wanted = isPlainObject(raw) && Array.isArray(raw.nom) ? raw.nom : [];
   const nom = fields.filter((x) => !FICHE_FIXED.includes(x.key) && wanted.includes(x.key)).map((x) => x.key);
-  return { v: 1, next: Math.max(1, asked, biggest + 1), fields, nom };
+  return { v: 1, next: Math.min(MAX_NEXT, Math.max(1, asked, biggest + 1)), fields, nom };
 }
 
 export const DEFAULT_FICHE = normalizeFiche({});
@@ -1091,6 +1096,10 @@ export function fieldValue(b, key) {
   return v == null ? '' : String(v).trim();
 }
 
+export function suggestionsFor(list, key) {
+  return rankByFrequency(list.map((b) => fieldValue(b, key)));
+}
+
 export function mergeChamps(old, values) {
   const merged = { ...old };
   for (const [k, v] of Object.entries(values || {})) {
@@ -1099,6 +1108,15 @@ export function mergeChamps(old, values) {
   }
   for (const k of Object.keys(merged)) if (merged[k] == null || merged[k] === '') delete merged[k];
   return Object.keys(merged).length ? merged : undefined;
+}
+
+export function champsChanges(before, after) {
+  const out = {};
+  for (const k of new Set([...Object.keys(before || {}), ...Object.keys(after || {})])) {
+    const now = after?.[k] ?? '';
+    if ((before?.[k] ?? '') !== now) out[k] = now;
+  }
+  return out;
 }
 
 export function splitChampValues(draft) {

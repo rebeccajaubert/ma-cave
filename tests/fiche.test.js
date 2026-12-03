@@ -4,7 +4,7 @@ import {
   FICHE_STANDARD, FICHE_FIXED, MAX_CUSTOM, MAX_LABEL, DEFAULT_FICHE, normalizeFiche,
   addCustomField, renameField, setFieldVisible, moveField, removeCustomField, setNameField,
   isCustomKey, fieldValue, mergeChamps, splitChampValues, displayName, ficheRows, searchText,
-  fillableFields, ficheFromBackup,
+  fillableFields, ficheFromBackup, suggestionsFor, suggestions, champsChanges,
 } from '../js/lib.js';
 
 const keys = (f) => f.fields.map((x) => x.key);
@@ -291,4 +291,52 @@ test('normalizeFiche : une clé personnalisée de plus de 6 chiffres est écart�
   const g = addCustomField(normalizeFiche({ fields: [{ key: huge, label: 'Énorme' }] }), 'Cuvée');
   assert.ok(keys(g).includes('x1'));
   assert.equal(labelOf(g, 'x1'), 'Cuvée');
+});
+
+test('suggestionsFor : les valeurs d\'un champ personnalisé, les plus fréquentes d\'abord', () => {
+  const list = [
+    { nom: 'A', champs: { x1: 'Cave Dupont' } },
+    { nom: 'B', champs: { x1: 'Salon' } },
+    { nom: 'C', champs: { x1: ' Salon ' } },
+    { nom: 'D' },
+    { nom: 'E', champs: { x1: '' } },
+    { nom: 'F', champs: { x1: 'Anniversaire' } },
+  ];
+  assert.deepEqual(suggestionsFor(list, 'x1'), ['Salon', 'Anniversaire', 'Cave Dupont']);
+});
+
+test('suggestionsFor : pour un champ standard, même résultat que suggestions', () => {
+  const list = [{ region: 'Bordeaux' }, { region: 'Loire' }, { region: 'bordeaux' }, { region: '' }, {}];
+  assert.deepEqual(suggestionsFor(list, 'region'), suggestions(list, 'region'));
+});
+
+test('mergeChamps : un champ caché garde sa valeur quand le formulaire n\'envoie que les champs visibles', () => {
+  assert.deepEqual(mergeChamps({ x1: 'caché', x2: 'ancien' }, { x2: 'nouveau' }), { x1: 'caché', x2: 'nouveau' });
+});
+
+test('mergeChamps : une fiche sans champs personnalisés reste sans la clé champs', () => {
+  const old = { nom: 'Margaux' };
+  const merged = mergeChamps(old.champs, {});
+  assert.equal(merged, undefined);
+  const rec = { ...old, champs: merged };
+  if (rec.champs === undefined) delete rec.champs;
+  assert.ok(!('champs' in rec));
+});
+
+test('normalizeFiche : next ne dépasse jamais 999999', () => {
+  assert.equal(normalizeFiche({ next: 5e9, fields: [] }).next, 999999);
+  assert.equal(normalizeFiche({ next: Number.MAX_SAFE_INTEGER, fields: [] }).next, 999999);
+  const g = addCustomField(normalizeFiche({ next: 5e9, fields: [] }), 'Cuvée');
+  assert.ok(keys(g).includes('x999999'));
+});
+
+test('champsChanges : seulement les champs personnalisés modifiés, une valeur effacée devient vide', () => {
+  assert.deepEqual(champsChanges({ x1: 'a', x2: 'b', x3: 'c' }, { x1: 'a', x2: 'B', x4: 'd' }), { x2: 'B', x3: '', x4: 'd' });
+  assert.deepEqual(champsChanges(undefined, undefined), {});
+  assert.deepEqual(champsChanges({ x1: 'a', x2: 'b' }, { x2: 'b', x1: 'a' }), {});
+});
+
+test('champsChanges : appliqué à une bouteille identique, ses champs cachés restent', () => {
+  const twin = { x1: 'a', x5: 'propre au jumeau' };
+  assert.deepEqual(mergeChamps(twin, champsChanges({ x1: 'a' }, { x1: 'z' })), { x1: 'z', x5: 'propre au jumeau' });
 });
