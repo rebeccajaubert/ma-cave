@@ -103,6 +103,7 @@ async function resetLayout() {
 function rename(input) {
   const key = input.closest('.fed-row')?.dataset.key; if (!key) return;
   const before = getFiche().fields.find((x) => x.key === key);
+  if (before && input.value === before.label) return;
   const next = renameField(getFiche(), key, input.value);
   if (!saveFiche(next)) { toast(BLOCKED); input.value = before?.label || ''; return; }
   const after = next.fields.find((x) => x.key === key);
@@ -111,6 +112,14 @@ function rename(input) {
   input.setAttribute('aria-label', `Nom du champ « ${after.label} »`);
   input.closest('.fed-row').querySelectorAll('button[data-act]').forEach((b) => b.setAttribute('aria-label', toolLabel(b.dataset.act, after.label, after.visible)));
 }
+
+function savePendingRename() {
+  const input = document.activeElement;
+  if (input?.matches?.('#ficheEd [data-label]')) rename(input);
+}
+
+for (const type of ['pointerdown', 'click']) document.addEventListener(type, savePendingRename, true);
+window.addEventListener('pagehide', savePendingRename);
 
 $('sheetBody').addEventListener('click', async (e) => {
   if (!e.target.closest('#ficheEd, [data-act="fiche"]')) return;
