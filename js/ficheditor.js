@@ -113,9 +113,9 @@ function rename(input) {
   input.closest('.fed-row').querySelectorAll('button[data-act]').forEach((b) => b.setAttribute('aria-label', toolLabel(b.dataset.act, after.label, after.visible)));
 }
 
-function savePendingRename() {
+function savePendingRename(e) {
   const input = document.activeElement;
-  if (input?.matches?.('#ficheEd [data-label]')) rename(input);
+  if (input?.matches?.('#ficheEd [data-label]') && e?.target !== input) rename(input);
 }
 
 for (const type of ['pointerdown', 'click']) document.addEventListener(type, savePendingRename, true);

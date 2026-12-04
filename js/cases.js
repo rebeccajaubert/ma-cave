@@ -1,4 +1,4 @@
-import { parseId, pushToPile, newBottleId, removeFromPile, STYLES, DEFAULT_STYLE, esc, colOrigin } from './lib.js';
+import { champsOf, parseId, pushToPile, newBottleId, removeFromPile, STYLES, DEFAULT_STYLE, esc, colOrigin } from './lib.js';
 import { allBottles, colNo, rackName, persistBatch, records } from './data.js';
 import { inRack, racks, rk } from './scene.js';
 import { refresh } from './sheet.js';
@@ -8,7 +8,7 @@ import { toast } from './util.js';
 export const isCasesRack = (k) => rk[k]?.style === 'cases';
 export function capacityOf(caseId) { const { k, c, r } = parseId(caseId); return inRack(k, c, r) && racks[k].isCases ? racks[k].places[c][r].length : 0; }
 export const WINE_FIELDS = ['nom', 'couleur', 'millesime', 'apogee', 'appellation', 'region', 'cepage', 'prix', 'note', 'commentaire', 'champs', 'photo'];
-export const wineOf = (b) => Object.fromEntries(WINE_FIELDS.filter((f) => b[f] !== undefined).map((f) => [f, f === 'champs' ? { ...b[f] } : b[f]]));
+export const wineOf = (b) => Object.fromEntries(WINE_FIELDS.filter((f) => (f === 'champs' ? champsOf(b) : b[f]) !== undefined).map((f) => [f, f === 'champs' ? { ...champsOf(b) } : b[f]]));
 export async function addToCase(caseId, wine, n, extra = {}) {
   let ranks;
   try { ranks = pushToPile(allBottles(), caseId, n, capacityOf(caseId)); } catch (e) {

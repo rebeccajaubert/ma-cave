@@ -5,7 +5,7 @@ import {
   addCustomField, renameField, setFieldVisible, moveField, removeCustomField, setNameField,
   isCustomKey, fieldValue, mergeChamps, splitChampValues, displayName, ficheRows, searchText,
   fillableFields, isFieldVisible, ficheFromBackup, suggestionsFor, suggestions, champsChanges,
-  resetFiche, customFieldCount, hasFieldLabel,
+  resetFiche, customFieldCount, hasFieldLabel, champsOf,
 } from '../js/lib.js';
 
 const keys = (f) => f.fields.map((x) => x.key);
@@ -376,4 +376,18 @@ test('hasFieldLabel : même nom sans tenir compte des majuscules, accents et esp
   assert.equal(hasFieldLabel(f, 'Lieu-dit'), false);
   assert.equal(hasFieldLabel(f, '   '), false);
   assert.equal(hasFieldLabel(f, undefined), false);
+});
+
+test('des champs illisibles (texte au lieu d\'un objet) sont lus comme absents', () => {
+  const b = { nom: 'Pommard', champs: 'text' };
+  assert.equal(fieldValue(b, 'x1'), '');
+  assert.equal(fieldValue({ nom: 'A', champs: ['a'] }, 'x1'), '');
+  assert.equal(champsOf(b), undefined);
+  assert.equal(mergeChamps('text', {}), undefined);
+  assert.deepEqual(mergeChamps('text', { x1: 'a' }), { x1: 'a' });
+  assert.deepEqual(mergeChamps({ x1: 'a' }, 'text'), { x1: 'a' });
+  assert.deepEqual(champsChanges('text', { x1: 'a' }), { x1: 'a' });
+  assert.deepEqual(champsChanges({ x1: 'a' }, 'text'), { x1: '' });
+  assert.equal(displayName(normalizeFiche({ nom: ['x1'], fields: [{ key: 'x1', label: 'Cuvée' }] }), b), 'Pommard');
+  assert.equal(searchText(normalizeFiche(null), b), 'Pommard');
 });

@@ -1105,8 +1105,10 @@ export function hasFieldLabel(f, label) {
   return !!wanted && normalizeFiche(f).fields.some((x) => norm(x.label) === wanted);
 }
 
+export const champsOf = (b) => (isPlainObject(b?.champs) ? b.champs : undefined);
+
 export function fieldValue(b, key) {
-  const v = isCustomKey(key) ? b?.champs?.[key] : b?.[key];
+  const v = isCustomKey(key) ? champsOf(b)?.[key] : b?.[key];
   return v == null ? '' : String(v).trim();
 }
 
@@ -1115,8 +1117,8 @@ export function suggestionsFor(list, key) {
 }
 
 export function mergeChamps(old, values) {
-  const merged = { ...old };
-  for (const [k, v] of Object.entries(values || {})) {
+  const merged = { ...(isPlainObject(old) ? old : {}) };
+  for (const [k, v] of Object.entries(isPlainObject(values) ? values : {})) {
     if (v === '') delete merged[k];
     else if (v != null) merged[k] = v;
   }
@@ -1125,6 +1127,8 @@ export function mergeChamps(old, values) {
 }
 
 export function champsChanges(before, after) {
+  if (!isPlainObject(before)) before = undefined;
+  if (!isPlainObject(after)) after = undefined;
   const out = {};
   for (const k of new Set([...Object.keys(before || {}), ...Object.keys(after || {})])) {
     const now = after?.[k] ?? '';
