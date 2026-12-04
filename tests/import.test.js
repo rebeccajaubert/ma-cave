@@ -4,7 +4,10 @@ import {
   guessPlan, applyPlan, colorFromText, dedupeWines, layoutForPlan, wineToRecord, catalogueId,
   searchCatalogue, mergeCatalogue, catalogueFromBackup, catalogueToKeep, warmCatalogueIndex, normalizeFiche, addCustomField, DEFAULT_FICHE,
   displayName, setNameField, setFieldVisible, suggestionRow, fillPlan, suggestionList,
+  inflateRaw, canInflate, winesText, importErrorMessage, importSummary, importDoneMessage, planWithRefusals, setColumnRole,
+  rolePickerOptions, nameRuleText, previewLines, importPreview, MAX_CUSTOM, withGuessedSheets, columnSamples,
 } from '../js/lib.js';
+import { deflateRawSync } from 'node:zlib';
 
 const HEADER = ['Référence', 'Domaine', 'Couleur', 'Région', 'Appellation', 'Classement', 'Parcellaire', 'Millésime', 'Format', 'Stock 31/12/2025', 'Achats 2026', 'Écart'];
 const blank = () => HEADER.map(() => '');
@@ -541,4 +544,170 @@ test('suggestionList : deux millésimes au plus par vin, noms vides ignorés', (
   const placed = ['2015', '2016', '2017', '2018'].map((y, i) => ({ id: `A:0:${i}`, nom: 'Talbot', millesime: y, ajout: i }));
   const catalogue = [{ id: 'c0', nom: '', appellation: 'Talbotière', champs: {} }, { id: 'c1', nom: 'Talbot', millesime: '2019', champs: {} }, { id: 'c2', nom: 'Talbotin', champs: {} }];
   assert.deepEqual(suggestionList(placed, catalogue, 'talb', DEFAULT_FICHE).map((e) => e.id), ['A:0:3', 'A:0:2', 'c2']);
+});
+
+test('inflateRaw : décompresse un contenu deflate', async () => {
+  const text = 'Domaine des Tilleuls '.repeat(500);
+  const out = await inflateRaw(new Uint8Array(deflateRawSync(Buffer.from(text))), text.length);
+  assert.equal(new TextDecoder().decode(out), text);
+});
+
+test('inflateRaw : bombe de décompression arrêtée dès que la taille annoncée est dépassée', async () => {
+  const bomb = new Uint8Array(deflateRawSync(Buffer.alloc(50 * 1024 * 1024)));
+  const heap = process.memoryUsage().arrayBuffers;
+  await assert.rejects(inflateRaw(bomb, 10));
+  assert.ok(process.memoryUsage().arrayBuffers - heap < 8 * 1024 * 1024);
+});
+
+test('inflateRaw : données abîmées ou outil absent refusés', async () => {
+  await assert.rejects(inflateRaw(new Uint8Array([1, 2, 3, 4, 5]), 100));
+  await assert.rejects(inflateRaw(new Uint8Array([1]), 100, null));
+  assert.equal(canInflate(), true);
+  assert.equal(canInflate(null), false);
+  assert.equal(canInflate(class { constructor() { throw new TypeError('format inconnu'); } }), false);
+});
+
+test('importErrorMessage : un message simple par sorte d\'erreur', () => {
+  assert.equal(importErrorMessage('old'), 'Ce type de fichier (ancien Excel .xls, Numbers…) ne peut pas être lu. Ouvrez-le dans Excel ou Numbers et enregistrez-le en .xlsx ou en .csv.');
+  assert.equal(importErrorMessage('format'), 'Je n\'arrive pas à lire ce fichier. Est-ce bien un fichier Excel (.xlsx) ou CSV ?');
+  assert.equal(importErrorMessage('size'), 'Ce fichier est trop gros (plus de 15 Mo). Gardez seulement la feuille de vos vins, enregistrez, puis réessayez.');
+  assert.equal(importErrorMessage('empty'), 'Ce fichier est vide : je n\'y trouve aucune case remplie.');
+  assert.equal(importErrorMessage('unzip'), 'Votre téléphone est trop ancien pour lire un fichier Excel. Enregistrez-le en CSV depuis Excel (Fichier → Enregistrer sous → CSV) et réessayez.');
+  assert.equal(importErrorMessage('autre'), importErrorMessage('format'));
+  assert.equal(importErrorMessage('toString'), importErrorMessage('format'));
+  assert.equal(importErrorMessage(undefined), importErrorMessage('format'));
+});
+
+test('winesText, importSummary, importDoneMessage : textes exacts', () => {
+  assert.deepEqual([0, 1, 2].map(winesText), ['aucun vin', '1 vin', '2 vins']);
+  const one = { sheets: [{ use: true }, { use: false }] }, two = { sheets: [{ use: true }, { use: true }] };
+  assert.equal(importSummary(one, { count: 99, skipped: 12 }), '99 vins trouvés, 12 lignes ignorées.');
+  assert.equal(importSummary(two, { count: 1, skipped: 1 }), '1 vin trouvé dans 2 feuilles, 1 ligne ignorée.');
+  assert.equal(importSummary(one, { count: 5, skipped: 0, known: 2 }), '5 vins trouvés. 2 sont déjà dans votre catalogue.');
+  assert.equal(importSummary(one, { count: 5, skipped: 0, known: 1 }), '5 vins trouvés. 1 est déjà dans votre catalogue.');
+  assert.equal(importSummary(one, { count: 5, skipped: 0, known: 5 }), '5 vins trouvés. Ils sont tous déjà dans votre catalogue.');
+  assert.equal(importSummary(one, { count: 0, skipped: 4 }), 'Je n\'ai trouvé aucun vin à importer.');
+  assert.equal(importSummary(null, null), 'Je n\'ai trouvé aucun vin à importer.');
+  assert.equal(importDoneMessage(99), '99 vins ajoutés à votre catalogue.');
+  assert.equal(importDoneMessage(1, 0), '1 vin ajouté à votre catalogue.');
+  assert.equal(importDoneMessage(3, 1), '3 vins ajoutés à votre catalogue. 1 autre n\'a pas pu entrer : le catalogue est plein (5000 vins au plus).');
+  assert.equal(importDoneMessage(0, 20), 'aucun vin ajouté à votre catalogue. 20 autres n\'ont pas pu entrer : le catalogue est plein (5000 vins au plus).');
+});
+
+test('planWithRefusals : colonnes refusées ignorées partout, sans toucher au plan d\'origine', () => {
+  const plan = guessPlan(SHEETS);
+  const before = JSON.stringify(plan);
+  const out = planWithRefusals(plan, ['Parcellaire', 'Fournisseur']);
+  assert.equal(JSON.stringify(plan), before);
+  assert.equal(roleOf(out.sheets[0], 'Parcellaire'), '');
+  assert.equal(roleOf(out.sheets[1], 'Parcellaire'), '');
+  assert.equal(roleOf(out.sheets[1], 'Fournisseur'), '');
+  assert.equal(roleOf(out.sheets[0], 'Classement'), 'custom');
+  assert.equal(roleOf(out.sheets[0], 'Domaine'), 'nom');
+  assert.deepEqual(out.nomKeys, []);
+  assert.deepEqual(planWithRefusals(null, null), { sheets: [], nomKeys: [] });
+});
+
+test('setColumnRole : un rôle de la fiche par colonne, nom affiché suivi', () => {
+  const plan = guessPlan(SHEETS);
+  const before = JSON.stringify(plan);
+  const a = setColumnRole(plan, 'Format', 'millesime');
+  assert.equal(JSON.stringify(plan), before);
+  assert.equal(roleOf(a.sheets[0], 'Format'), 'millesime');
+  assert.equal(roleOf(a.sheets[0], 'Millésime'), '');
+  const b = setColumnRole(plan, 'Parcellaire', 'custom', 'Cuvée');
+  assert.equal(b.sheets[0].columns.find((c) => c.source === 'Parcellaire').header, 'Cuvée');
+  assert.equal(b.sheets[1].columns.find((c) => c.source === 'Parcellaire').role, 'custom');
+  assert.deepEqual(b.nomKeys, ['Cuvée']);
+  const c = setColumnRole(b, 'Parcellaire', '');
+  assert.equal(c.sheets[0].columns.find((x) => x.source === 'Parcellaire').role, '');
+  assert.deepEqual(c.nomKeys, []);
+  const d = setColumnRole(c, 'Parcellaire', 'custom');
+  assert.equal(d.sheets[0].columns.find((x) => x.source === 'Parcellaire').header, 'Parcellaire');
+  const e = setColumnRole(plan, 'Référence', 'custom', '');
+  assert.equal(roleOf(e.sheets[0], 'Référence'), 'custom');
+  assert.deepEqual(e.nomKeys, ['Parcellaire']);
+});
+
+test('rolePickerOptions : ignorer, chaque champ de la fiche, nouveau champ', () => {
+  const f = addCustomField(DEFAULT_FICHE, 'Cuvée');
+  const opts = rolePickerOptions(f);
+  assert.deepEqual(opts[0], { role: '', label: 'Ignorer cette colonne' });
+  assert.deepEqual(opts[1], { role: 'nom', label: 'Nom / Domaine / Château' });
+  assert.ok(opts.some((o) => o.role === 'millesime' && o.label === 'Millésime'));
+  assert.deepEqual(opts.at(-2), { role: 'custom', label: 'Cuvée', header: 'Cuvée' });
+  assert.deepEqual(opts.at(-1), { role: 'custom', label: 'Nouveau champ…', header: '' });
+});
+
+test('nameRuleText : nom et champs du nom visibles', () => {
+  assert.equal(nameRuleText(DEFAULT_FICHE), 'Nom affiché : Nom / Domaine / Château');
+  const f = setNameField(addCustomField(DEFAULT_FICHE, 'Parcellaire'), 'x1', true);
+  assert.equal(nameRuleText(f), 'Nom affiché : Nom / Domaine / Château – Parcellaire');
+  assert.equal(nameRuleText(setFieldVisible(f, 'x1', false)), 'Nom affiché : Nom / Domaine / Château');
+});
+
+test('previewLines : trois vins au plus, nom affiché et détail', () => {
+  const f = setNameField(addCustomField(DEFAULT_FICHE, 'Parcellaire'), 'x1', true);
+  const wines = [1, 2, 3, 4].map((i) => ({ nom: `Domaine ${i}`, millesime: '2019', appellation: 'Gevrey', champs: { Parcellaire: `P${i}` } }));
+  assert.deepEqual(previewLines(wines, f, { Parcellaire: 'x1' }), [1, 2, 3].map((i) => ({ title: `Domaine ${i} – P${i}`, detail: '2019 · Gevrey' })));
+  assert.deepEqual(previewLines(null, f, {}), []);
+});
+
+test('importPreview : résumé, feuilles, colonnes et fiche calculés ensemble', () => {
+  const plan = guessPlan(SHEETS);
+  const p = importPreview({ sheets: SHEETS, plan, fiche: DEFAULT_FICHE, importId: 'i1', now: 5 });
+  assert.equal(p.wines.length, 5);
+  assert.equal(p.skipped, 3);
+  assert.equal(p.summary, '5 vins trouvés dans 2 feuilles, 3 lignes ignorées.');
+  assert.deepEqual(p.perSheet, [4, 2, 0, 1]);
+  assert.equal(p.nameRule, 'Nom affiché : Domaine – Parcellaire');
+  assert.equal(p.layoutChanged, true);
+  assert.equal(p.fresh, 5);
+  assert.ok(p.records.every((r) => r.importId === 'i1' && r.ajout === 5 && r.source === 'excel'));
+  assert.deepEqual(p.preview[0], { title: 'Domaine des Tilleuls – Les Cazetiers', detail: '2019 · Gevrey-Chambertin' });
+  const col = (s) => p.columns.find((c) => c.source === s);
+  assert.equal(col('Domaine').text, '→ Nom / Domaine / Château');
+  assert.equal(col('Classement').text, '→ nouveau champ « Classement »');
+  assert.equal(col('Référence').text, 'Pas importée');
+  assert.equal(col('Fournisseur').state, 'new');
+  assert.equal(p.columns.filter((c) => c.source === 'Domaine').length, 1);
+});
+
+test('importPreview : refus, catalogue déjà connu et fiche pleine', () => {
+  const plan = guessPlan(SHEETS);
+  const first = importPreview({ sheets: SHEETS, plan, fiche: DEFAULT_FICHE });
+  const again = importPreview({ sheets: SHEETS, plan, fiche: first.fiche, catalogueIds: first.records.map((r) => r.id) });
+  assert.equal(again.fresh, 0);
+  assert.equal(again.layoutChanged, false);
+  assert.match(again.summary, /Ils sont tous déjà dans votre catalogue\.$/);
+  assert.equal(again.columns.find((c) => c.source === 'Classement').text, '→ champ « Classement » de votre fiche');
+  const refused = importPreview({ sheets: SHEETS, plan, fiche: DEFAULT_FICHE, refused: ['Parcellaire'] });
+  assert.equal(refused.columns.find((c) => c.source === 'Parcellaire').state, 'refused');
+  assert.equal(refused.nameRule, 'Nom affiché : Domaine');
+  assert.ok(!refused.fiche.fields.some((x) => x.label === 'Parcellaire'));
+  assert.ok(refused.records.every((r) => !Object.values(r.champs).includes('Les Cazetiers')));
+  let full = DEFAULT_FICHE;
+  for (let i = 0; i < MAX_CUSTOM - 1; i++) full = addCustomField(full, `Champ ${i}`);
+  const crowded = importPreview({ sheets: SHEETS, plan, fiche: full });
+  assert.deepEqual(crowded.columns.filter((c) => c.state === 'full').map((c) => c.source), ['Parcellaire', 'Format', 'Fournisseur']);
+  assert.equal(crowded.columns.find((c) => c.source === 'Classement').state, 'new');
+});
+
+test('withGuessedSheets : une feuille refusée par l\'IA garde les colonnes devinées, décochée', () => {
+  const guess = guessPlan(SHEETS);
+  const ai = { sheets: [guess.sheets[0], { index: 1, use: false, headerRow: 0, columns: [] }, { index: 2, use: false, headerRow: 0, columns: [] }], nomKeys: ['Parcellaire'] };
+  const out = withGuessedSheets(ai, guess);
+  assert.equal(out.sheets[0], guess.sheets[0]);
+  assert.deepEqual(out.sheets[1], { ...guess.sheets[1], use: false });
+  assert.deepEqual(out.sheets[2], { ...guess.sheets[2], use: false });
+  assert.equal(out.sheets.length, 3);
+  assert.deepEqual(out.nomKeys, ['Parcellaire']);
+});
+
+test('columnSamples : premières valeurs distinctes, feuilles utilisées d\'abord', () => {
+  const plan = guessPlan(SHEETS);
+  assert.deepEqual(columnSamples(SHEETS, plan, 'Domaine'), ['Domaine des Tilleuls', 'Château Lamarque-Vieux', 'Maison Perlière']);
+  assert.deepEqual(columnSamples(SHEETS, plan, 'Parcellaire', 5), ['Les Cazetiers', 'Clos Saint-Jacques']);
+  assert.deepEqual(columnSamples(SHEETS, plan, 'Inconnue'), []);
+  assert.deepEqual(columnSamples(null, null, 'Domaine'), []);
 });

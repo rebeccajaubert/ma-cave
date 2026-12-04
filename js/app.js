@@ -5,6 +5,7 @@ import { BACKUP_KEY, REMINDER_KEY, VERSION_KEY, copiesInfo, exportData, loadCopi
 import { DEV, UNDO_CONFIG_KEY, config, deleteRecord, persist, records, saveRecord, setStore, store, writeConfig } from './data.js';
 import { clearDemo, seedDemo, upgradeCases } from './demo.js';
 import './ficheditor.js';
+import './import.js';
 import './layout.js';
 import { showWelcome } from './menu.js';
 import { applyVisibility, camera, frame, hero, heroAnim, last, rebuildBottles, view } from './scene.js';

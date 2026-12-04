@@ -1555,3 +1555,176 @@ export function suggestionList(placed, catalogue, text, fiche, limit = SUGGEST_M
   }
   return out;
 }
+
+const { Uint8Array: Bytes } = globalThis;
+
+export async function inflateRaw(data, declaredSize, Stream = globalThis.DecompressionStream) {
+  const reader = new Blob([data]).stream().pipeThrough(new Stream('deflate-raw')).getReader();
+  const parts = [];
+  let size = 0;
+  try {
+    for (let r = await reader.read(); !r.done; r = await reader.read()) {
+      size += r.value.length;
+      if (size > declaredSize) throw new Error('contenu plus gros qu\'annoncé');
+      parts.push(r.value);
+    }
+  } catch (e) {
+    reader.cancel().catch(() => {});
+    throw e;
+  }
+  const out = new Bytes(size);
+  let at = 0;
+  for (const p of parts) { out.set(p, at); at += p.length; }
+  return out;
+}
+
+export function canInflate(Stream = globalThis.DecompressionStream) {
+  try { return !!new Stream('deflate-raw'); } catch { return false; }
+}
+
+const plural = (n, one, many) => `${n} ${n > 1 ? many : one}`;
+export const winesText = (n) => (n > 0 ? plural(n, 'vin', 'vins') : 'aucun vin');
+
+const IMPORT_ERRORS = {
+  old: 'Ce type de fichier (ancien Excel .xls, Numbers…) ne peut pas être lu. Ouvrez-le dans Excel ou Numbers et enregistrez-le en .xlsx ou en .csv.',
+  format: 'Je n\'arrive pas à lire ce fichier. Est-ce bien un fichier Excel (.xlsx) ou CSV ?',
+  size: 'Ce fichier est trop gros (plus de 15 Mo). Gardez seulement la feuille de vos vins, enregistrez, puis réessayez.',
+  empty: 'Ce fichier est vide : je n\'y trouve aucune case remplie.',
+  unzip: 'Votre téléphone est trop ancien pour lire un fichier Excel. Enregistrez-le en CSV depuis Excel (Fichier → Enregistrer sous → CSV) et réessayez.',
+};
+
+export function importErrorMessage(kind) {
+  return Object.hasOwn(IMPORT_ERRORS, kind) ? IMPORT_ERRORS[kind] : IMPORT_ERRORS.format;
+}
+
+export function importSummary(plan, result) {
+  const n = result?.count || 0, skipped = result?.skipped || 0, known = result?.known || 0;
+  if (!n) return 'Je n\'ai trouvé aucun vin à importer.';
+  const sheets = (plan?.sheets || []).filter((s) => s.use).length;
+  const where = sheets > 1 ? ` dans ${sheets} feuilles` : '';
+  const ignored = skipped ? `, ${plural(skipped, 'ligne ignorée', 'lignes ignorées')}` : '';
+  const already = !known ? '' : known >= n ? ' Ils sont tous déjà dans votre catalogue.' : ` ${known} ${known > 1 ? 'sont' : 'est'} déjà dans votre catalogue.`;
+  return `${plural(n, 'vin trouvé', 'vins trouvés')}${where}${ignored}.${already}`;
+}
+
+export function importDoneMessage(added, dropped = 0) {
+  const done = `${winesText(added)} ${added > 1 ? 'ajoutés' : 'ajouté'} à votre catalogue.`;
+  if (!dropped) return done;
+  return `${done} ${dropped} ${dropped > 1 ? 'autres n\'ont' : 'autre n\'a'} pas pu entrer : le catalogue est plein (${CATALOGUE_MAX} vins au plus).`;
+}
+
+const sourceOf = (c) => (typeof c?.source === 'string' ? c.source : cellText(c?.header));
+const planSheets = (plan) => (Array.isArray(plan?.sheets) ? plan.sheets : []);
+const planNomKeys = (plan) => (Array.isArray(plan?.nomKeys) ? plan.nomKeys : []);
+
+export function planWithRefusals(plan, refused) {
+  const no = new Set(refused || []);
+  const sheets = planSheets(plan).map((s) => ({ ...s, columns: (s.columns || []).map((c) => (c.role === 'custom' && no.has(c.header) ? { ...c, role: '' } : c)) }));
+  return { sheets, nomKeys: planNomKeys(plan).filter((h) => !no.has(h)) };
+}
+
+export function setColumnRole(plan, source, role, label = '') {
+  let renamed = null;
+  const sheets = planSheets(plan).map((s) => {
+    const columns = (s.columns || []).map((c) => {
+      if (sourceOf(c) !== source) return { ...c };
+      const header = role === 'custom' ? cellText(label) || source : source;
+      if (c.role === 'custom') renamed = { from: c.header, to: role === 'custom' ? header : null };
+      return { ...c, source, role, header };
+    });
+    if (role && role !== 'custom') for (const c of columns) if (c.role === role && sourceOf(c) !== source) c.role = '';
+    return { ...s, columns };
+  });
+  const customHeaders = new Set(sheets.flatMap((s) => s.columns.filter((c) => c.role === 'custom').map((c) => c.header)));
+  const nomKeys = [];
+  for (const h of planNomKeys(plan)) {
+    const kept = renamed && renamed.from === h ? renamed.to : h;
+    if (kept && customHeaders.has(kept) && !nomKeys.includes(kept)) nomKeys.push(kept);
+  }
+  return { sheets, nomKeys };
+}
+
+export function rolePickerOptions(fiche) {
+  const f = normalizeFiche(fiche);
+  return [
+    { role: '', label: 'Ignorer cette colonne' },
+    ...f.fields.map((x) => (isCustomKey(x.key) ? { role: 'custom', label: x.label, header: x.label } : { role: x.key, label: x.label })),
+    { role: 'custom', label: 'Nouveau champ…', header: '' },
+  ];
+}
+
+export function nameRuleText(fiche) {
+  const f = normalizeFiche(fiche);
+  const shown = new Set(visibleFields(f).map((x) => x.key));
+  const labels = ['nom', ...f.nom.filter((k) => shown.has(k))].map((k) => f.fields.find((x) => x.key === k).label);
+  return `Nom affiché : ${labels.join(NAME_SEPARATOR)}`;
+}
+
+export function previewLines(wines, fiche, keys, max = 3) {
+  return (Array.isArray(wines) ? wines : []).slice(0, max).map((w) => suggestionRow(wineToRecord(w, keys, '', 0), fiche));
+}
+
+function sheetCount(sheets, s, nomKeys) {
+  if (!(s.columns || []).some((c) => c.role === 'nom')) return 0;
+  return dedupeWines(applyPlan(sheets, { sheets: [{ ...s, use: true }] }).wines, nomKeys).length;
+}
+
+function columnText(c, before, keys, refused) {
+  if (c.role === 'custom' && refused.has(c.header)) return { text: 'Pas importée', state: 'refused' };
+  if (!c.role) return { text: 'Pas importée', state: 'off' };
+  if (c.role !== 'custom') return { text: `→ ${before.fields.find((x) => x.key === c.role)?.label || c.role}`, state: 'standard' };
+  if (!Object.hasOwn(keys, c.header)) return { text: 'Ignorée : trop de champs', state: 'full' };
+  return hasFieldLabel(before, c.header) ? { text: `→ champ « ${c.header} » de votre fiche`, state: 'existing' } : { text: `→ nouveau champ « ${c.header} »`, state: 'new' };
+}
+
+export function importPreview({ sheets, plan, refused = [], fiche, catalogueIds = [], importId = '', now = 0 }) {
+  const no = new Set(refused);
+  const effective = planWithRefusals(plan, no);
+  const before = normalizeFiche(fiche);
+  const { fiche: layout, keys } = layoutForPlan(before, effective);
+  const { wines: rows, skipped } = applyPlan(sheets, effective);
+  const wines = dedupeWines(rows, effective.nomKeys);
+  const records = wines.map((w) => wineToRecord(w, keys, importId, now));
+  const known = new Set(catalogueIds);
+  const fresh = new Set(records.map((r) => r.id).filter((id) => !known.has(id))).size;
+  const already = records.filter((r) => known.has(r.id)).length;
+  const seen = new Set(), columns = [];
+  for (const s of planSheets(plan).filter((x) => x.use)) {
+    for (const c of s.columns || []) {
+      const source = sourceOf(c);
+      if (!source || seen.has(source)) continue;
+      seen.add(source);
+      columns.push({ source, role: c.role, header: c.header, custom: c.role === 'custom', ...columnText(c, before, keys, no) });
+    }
+  }
+  return {
+    plan: effective, fiche: layout, keys, wines, skipped, records, fresh,
+    perSheet: effective.sheets.map((s) => sheetCount(sheets, s, effective.nomKeys)),
+    columns,
+    summary: importSummary(effective, { count: wines.length, skipped, known: already }),
+    nameRule: nameRuleText(layout),
+    preview: previewLines(wines, layout, keys),
+    layoutChanged: JSON.stringify(layout) !== JSON.stringify(before),
+  };
+}
+
+export function withGuessedSheets(plan, guess) {
+  const guessed = planSheets(guess);
+  return { sheets: planSheets(plan).map((s, i) => (s.use || !guessed[i] ? s : { ...guessed[i], use: false })), nomKeys: planNomKeys(plan) };
+}
+
+export function columnSamples(sheets, plan, source, max = 3) {
+  const out = [];
+  const ordered = [...planSheets(plan)].sort((a, b) => Number(!!b.use) - Number(!!a.use));
+  for (const s of ordered) {
+    const c = (s.columns || []).find((x) => sourceOf(x) === source);
+    const rows = c && Number.isInteger(s.headerRow) ? sheets?.[s.index]?.rows : null;
+    if (!Array.isArray(rows)) continue;
+    for (const row of rows.slice(s.headerRow + 1)) {
+      const v = cellText(Array.isArray(row) ? row[c.index] : '');
+      if (v && !out.includes(v)) out.push(v);
+      if (out.length >= max) return out;
+    }
+  }
+  return out;
+}

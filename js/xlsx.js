@@ -1,5 +1,5 @@
 const { TextDecoder: Decoder } = globalThis;
-const MAX_FILE = 15 * 1024 * 1024;
+export const MAX_FILE = 15 * 1024 * 1024;
 const MAX_ENTRY = 50 * 1024 * 1024;
 const MAX_UNPACKED = 200 * 1024 * 1024;
 const MAX_ROWS = 20000;

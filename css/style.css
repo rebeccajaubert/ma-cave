@@ -244,3 +244,26 @@ body.laying #updateBar { display: none; }
 .suggest button:active, .suggest button:focus { background: #e3edfb; outline: 0; }
 .suggest b { display: block; font-size: 17px; font-weight: 600; line-height: 1.3; overflow-wrap: anywhere; }
 .suggest small { display: block; margin-top: 2px; font-size: 15px; color: var(--muted); }
+
+.xl-sum { font-size: 19px; font-weight: 600; color: var(--navy); line-height: 1.4; margin: 4px 0 12px; }
+.xl-note { background: #fff6e5; color: #6b4a00; border-radius: 12px; padding: 10px 12px; font-size: 15px; line-height: 1.45; margin: 4px 0 12px; }
+.xl-name { font-size: 17px; font-weight: 600; margin: 16px 0 6px; overflow-wrap: anywhere; }
+.help.warn { color: #8a5a00; }
+.xl-check { display: flex; align-items: center; gap: 12px; min-height: 56px; padding: 8px 14px; border-bottom: 1px solid var(--line); color: var(--text); font-size: 17px; }
+.xl-list > .xl-check:last-child { border-bottom: 0; }
+.xl-check input { width: 28px; height: 28px; margin: 0; flex: none; }
+.xl-check span { flex: 1; min-width: 0; overflow-wrap: anywhere; }
+.xl-check small { display: block; color: var(--muted); font-size: 15px; }
+.xl-check.small { min-height: 48px; padding: 0; border: 0; font-size: 16px; }
+.xl-col { padding: 10px 14px; border-bottom: 1px solid var(--line); }
+.xl-col:last-child { border-bottom: 0; }
+.xl-col.off, .xl-col.refused, .xl-col.full { background: var(--soft); }
+.xl-col-t b { display: block; overflow-wrap: anywhere; }
+.xl-col-t span { display: block; color: var(--muted); font-size: 15px; overflow-wrap: anywhere; }
+.xl-col.full .xl-col-t span { color: var(--danger); }
+.xl-col-head { display: flex; align-items: center; gap: 10px; }
+.xl-col-t { flex: 1; min-width: 0; }
+.xl-col-head .btn { flex: 0 0 auto; min-height: 48px; padding: 8px 16px; }
+.xl-col .xl-check.small { margin-top: 4px; }
+#excelMessage .scan { font-size: 17px; margin: 8px 0 14px; }
+.xl-preview .row .n, .xl-preview .row .s { white-space: normal; overflow-wrap: anywhere; }
