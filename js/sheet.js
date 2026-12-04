@@ -1,9 +1,10 @@
-import { forget, forgetQuestion, memoryRows, slotId, parseId, caseIdOf, qty, BOTTLE_D, pileOf, moveCase, undoMoveCase, norm, esc, suggestions, findKnownWine, inheritableFields, clamp, placeLost, undoPlaceLost, realRecordCount, totalBottles, normalizeConfig, stepProblem, problemText, newRackKey, findFreeSpot } from './lib.js';
+import { forget, forgetQuestion, memoryRows, slotId, parseId, caseIdOf, qty, BOTTLE_D, pileOf, moveCase, undoMoveCase, norm, esc, suggestionsFor, fieldValue, ficheRows, isCustomKey, mergeChamps, splitChampValues, champsChanges, FICHE_FIXED, FICHE_STANDARD, findKnownWine, inheritableFields, inheritableCustomKeys, clamp, placeLost, undoPlaceLost, realRecordCount, totalBottles, normalizeConfig, stepProblem, problemText, newRackKey, findFreeSpot } from './lib.js';
 import { getApiKey, cleanApiKey, setApiKey, clearApiKey } from './scan.js';
 import { canRecord, checkScanKey, markHand, runScan, runVoice, showCorrectionsList, showScanSettings, showVoiceZone, startVoice, stopVoice, voice } from './autofill.js';
 import { exportData, restoreCopy, showCopies } from './backup.js';
 import { correctionDraft, correctionSnapshot, getMemory, learnFromSave, restoreCorrections, saveMemory } from './corrections.js';
 import { WINE_FIELDS, addToCase, capacityOf, isCasesRack, locText, removeBottles, styleOf, wineOf } from './cases.js';
+import { getFiche, isShown, nameOf } from './fiche.js';
 import { DEV, TYPES, allBottles, bottleAt, colNo, config, deleteRecord, rackName, persistBatch, records, saveRecord, saved, typeOf, writeConfig } from './data.js';
 import { clearDemo, seedDemo } from './demo.js';
 import { clearPart, confirmConfigChange, pickStyle, removeRack, showAddRack, showConfig, showLayoutMenu, showInstall, showInventory, showMenu, showRackTools, showSettings, showSoon, showWelcome, stepTool } from './menu.js';
@@ -104,13 +105,13 @@ function showCase(caseId, hl = null) {
   if (view.mode !== 'rack' || view.key !== k) showRack(k);
   if (hl) setHighlight(hl);
   const pile = pileOf(allBottles(), caseId), cap = capacityOf(caseId), groups = new Map();
-  for (const b of pile) { const g = `${norm(b.nom)}|${b.millesime || ''}`; if (!groups.has(g)) groups.set(g, []); groups.get(g).push(b); }
+  for (const b of pile) { const g = `${norm(nameOf(b))}|${b.millesime || ''}`; if (!groups.has(g)) groups.set(g, []); groups.get(g).push(b); }
   const lost = bottleAt(caseId);
   openSheet(`${rackName(k)} · colonne ${colNo(k, c)} · rangée ${r + 1}`, `
     <div class="list">${[...groups.values()].map((g) => `<button class="row" data-hl="${g.map((b) => b.id).join(',')}"><span class="dot" style="background:${typeOf(g[0]).css}"></span>
-      <span class="main"><div class="n">${esc(g[0].nom || 'Sans nom')}</div><div class="s">${esc(g[0].appellation || '')}</div></span>
-      <span class="y">${esc(g[0].millesime || '')} <small>×${g.length}</small></span></button>`).join('') || '<div class="empty">Cette case est vide.</div>'}</div>
-    ${lost ? `<p class="help"><b>À ranger :</b> ${qty(lost)} × ${esc(lost.nom || 'Sans nom')}${lost.millesime ? ' ' + esc(lost.millesime) : ''} (il n'y avait plus de place dans cette case).</p>
+      <span class="main"><div class="n">${esc(nameOf(g[0]) || 'Sans nom')}</div><div class="s">${esc(isShown('appellation') ? g[0].appellation || '' : '')}</div></span>
+      <span class="y">${esc(isShown('millesime') ? g[0].millesime || '' : '')} <small>×${g.length}</small></span></button>`).join('') || '<div class="empty">Cette case est vide.</div>'}</div>
+    ${lost ? `<p class="help"><b>À ranger :</b> ${qty(lost)} × ${esc(nameOf(lost) || 'Sans nom')}${lost.millesime && isShown('millesime') ? ' ' + esc(lost.millesime) : ''} (il n'y avait plus de place dans cette case).</p>
       <div class="btns"><button class="btn" data-act="lost-place">Les ranger dans cette case</button><button class="btn danger" data-act="lost-remove">Les retirer</button></div>` : ''}
     ${pile.length > cap ? `<p class="help"><b>${pile.length - cap} bouteille${pile.length - cap > 1 ? 's' : ''} de trop</b> pour cette case : ${pile.length - cap > 1 ? 'elles ne sont pas dessinées' : 'elle n\'est pas dessinée'}. Déplacez-en ou agrandissez la case.</p>
       <div class="btns"><button class="btn" data-act="over-show">Voir la bouteille en trop</button></div>` : ''}
@@ -159,19 +160,24 @@ function showUnknown(id) {
     <p class="help">Cet emplacement n'a pas encore de fiche : la bouteille n'a donc pas d'étiquette et n'apparaît pas dans le casier.</p>
     <div class="btns"><button class="btn primary block" data-act="add">Enregistrer cette bouteille</button></div>`);
 }
+const SHORT_LABEL = { apogee: 'À boire', prix: 'Prix', note: 'Note' };
+function detailLabel({ key, label }) {
+  const standard = FICHE_STANDARD.find((x) => x.key === key);
+  return standard && standard.label === label ? SHORT_LABEL[key] || label : label;
+}
 function showCard(b) {
   const t = typeOf(b), q = qty(b), f = [];
-  const add = (k, v) => v && f.push(`<dt>${k}</dt><dd>${esc(v)}</dd>`);
-  add('Couleur', t.nom); add('Millésime', b.millesime); add('Appellation', b.appellation); add('Région', b.region);
-  add('Cépage', b.cepage); add('À boire', b.apogee); add('Prix', b.prix && `${b.prix} €`); add('Note', b.note && `${b.note} / 20`);
+  const add = (k, v) => v && f.push(`<dt>${esc(k)}</dt><dd>${esc(v)}</dd>`);
+  add(getFiche().fields.find((x) => x.key === 'couleur').label, t.nom);
+  for (const row of ficheRows(getFiche(), b)) if (row.key !== 'commentaire') add(detailLabel(row), row.value);
   add('Quantité', q > 1 ? `${q} bouteilles dans cette ${styleOf(parseId(b.id).k).lieu}` : '');
   const undrawn = parseId(b.id).u && !bottleLocal(b);
-  openSheet(`${b.nom || 'Sans nom'}${b.millesime ? ' · ' + b.millesime : ''}`, `
+  openSheet(`${nameOf(b) || 'Sans nom'}${b.millesime && isShown('millesime') ? ' · ' + b.millesime : ''}`, `
     <div class="loc">${locText(b.id)}</div>
     ${undrawn ? '<p class="help">Cette bouteille n\'est pas dessinée dans la maquette : sa case n\'a plus assez de places (ou le rangement a changé). Vous pouvez la déplacer ou la retirer.</p>' : ''}
     ${b.photo ? `<img class="photo" src="${esc(b.photo)}" alt="Étiquette">` : ''}
     <dl class="facts">${f.join('')}</dl>
-    ${b.commentaire ? `<p class="note">${esc(b.commentaire)}</p>` : ''}
+    ${b.commentaire && isShown('commentaire') ? `<p class="note">${esc(b.commentaire)}</p>` : ''}
     <div class="btns">
       <button class="btn primary block" data-act="edit">Modifier la fiche</button>
       <button class="btn" data-act="copy">J'ai la même ailleurs</button>
@@ -187,10 +193,9 @@ function showForm(id, draft = null) {
 
   const existing = inCase && !fu ? null : bottleAt(id), b = draft ?? existing ?? { couleur: 'rouge', quantite: inCase ? 1 : st.defaut };
   draftPhoto = b.photo || null;
-  const v = (k) => esc(b[k] ?? ''), hasKey = !!getApiKey();
-  const known = allBottles().filter((x) => x.id !== id);
-
-  const options = (field) => suggestions(known, field).slice(0, 200).map((x) => `<option value="${esc(x)}"></option>`).join('');
+  const hasKey = !!getApiKey(), fiche = getFiche(), label = (k) => esc(fiche.fields.find((x) => x.key === k).label);
+  const known = allBottles().filter((x) => x.id !== id), shown = fiche.fields.filter((x) => x.visible && !FICHE_FIXED.includes(x.key));
+  const datalist = (key) => `<datalist id="${listId(key)}">${suggestionsFor(known, key).slice(0, 200).map((x) => `<option value="${esc(x)}"></option>`).join('')}</datalist>`;
   openSheet(existing ? 'Modifier la fiche' : inCase ? 'Ajouter des bouteilles' : 'Nouvelle fiche', `
     <form id="form" data-id="${id}" autocomplete="off">
       <div class="loc">${locText(id)}</div>
@@ -205,8 +210,8 @@ function showForm(id, draft = null) {
         <div id="voiceZone"></div>
         <div id="scanStatus" class="scan" role="status" aria-live="polite">${hasKey ? '' : 'Astuce : activez « Lecture automatique » (menu, « Réglages ») pour remplir la fiche à partir d\'une photo ou de la voix.'}</div>
       </div>
-      <label>Nom / Domaine / Château<input name="nom" list="dl-nom" value="${v('nom')}" placeholder="Château Margaux" required></label>
-      <div class="field">Couleur
+      <label>${label('nom')}<input name="nom" list="dl-nom" value="${esc(fieldValue(b, 'nom'))}" placeholder="Château Margaux" required></label>
+      <div class="field">${label('couleur')}
         <div class="chips" id="chips">${Object.entries(TYPES).map(([k, t]) =>
           `<button type="button" class="chip${(b.couleur || 'rouge') === k ? ' on' : ''}" data-couleur="${k}"><span class="dot" style="background:${t.css}"></span>${t.nom}</button>`).join('')}</div>
       </div>
@@ -217,22 +222,8 @@ function showForm(id, draft = null) {
           <button type="button" class="btn" data-step="1" aria-label="Une bouteille de plus">+</button>
         </div>
       </div>`}
-      <div class="two">
-        <label>Millésime<input name="millesime" value="${v('millesime')}" inputmode="numeric" pattern="[0-9]*" maxlength="4" placeholder="2015"></label>
-        <label>À boire jusqu'en<input name="apogee" value="${v('apogee')}" placeholder="2030"></label>
-      </div>
-      <label>Appellation<input name="appellation" list="dl-appellation" value="${v('appellation')}" placeholder="Margaux"></label>
-      <div class="two">
-        <label>Région<input name="region" list="dl-region" value="${v('region')}" placeholder="Bordeaux"></label>
-        <label>Cépage<input name="cepage" list="dl-cepage" value="${v('cepage')}" placeholder="Cabernet…"></label>
-      </div>
-      <div class="two">
-        <label>Prix (€)<input name="prix" value="${v('prix')}" inputmode="decimal"></label>
-        <label>Note (/20)<input name="note" value="${v('note')}" inputmode="decimal"></label>
-      </div>
-      <label>Commentaires<textarea name="commentaire" placeholder="Offerte par…, à ouvrir pour…">${v('commentaire')}</textarea></label>
-      <datalist id="dl-nom">${options('nom')}</datalist><datalist id="dl-appellation">${options('appellation')}</datalist>
-      <datalist id="dl-region">${options('region')}</datalist><datalist id="dl-cepage">${options('cepage')}</datalist>
+      ${shown.map((x) => fieldHtml(x, b)).join('')}
+      ${['nom', ...shown.map((x) => x.key).filter(hasList)].map(datalist).join('')}
       <div class="btns">
         <button type="button" class="btn" data-act="cancel">Annuler</button>
         <button type="submit" name="after" value="save" class="btn primary">Enregistrer</button>
@@ -246,9 +237,28 @@ function showForm(id, draft = null) {
   if (b._voice) showVoiceZone(b._voice, '', { hidden: canRecord() });
   if (draft) restoreCorrections($('form'), draft);
 }
+const LISTED = ['nom', 'appellation', 'region', 'cepage'];
+const FIELD_ATTRS = {
+  millesime: 'inputmode="numeric" pattern="[0-9]*" maxlength="4" placeholder="2015"',
+  apogee: 'placeholder="2030"',
+  appellation: 'list="dl-appellation" placeholder="Margaux"',
+  region: 'list="dl-region" placeholder="Bordeaux"',
+  cepage: 'list="dl-cepage" placeholder="Cabernet…"',
+  prix: 'inputmode="decimal"',
+  note: 'inputmode="decimal"',
+};
+const hasList = (key) => LISTED.includes(key) || isCustomKey(key);
+const listId = (key) => (isCustomKey(key) ? `dl-champ_${key}` : `dl-${key}`);
+function fieldHtml(x, b) {
+  const label = esc(x.label), value = esc(fieldValue(b, x.key));
+  if (x.key === 'commentaire') return `<label>${label}<textarea name="commentaire" placeholder="Offerte par…, à ouvrir pour…">${value}</textarea></label>`;
+  if (isCustomKey(x.key)) return `<label>${label}<input name="champ_${x.key}" list="${listId(x.key)}" value="${value}"></label>`;
+  return `<label>${label}<input name="${x.key}" ${FIELD_ATTRS[x.key] || ''} value="${value}"></label>`;
+}
 function formDraft() {
   const f = $('form'); if (!f) return null;
-  const d = Object.fromEntries(new FormData(f).entries());
+  const { fields, champs } = splitChampValues(Object.fromEntries(new FormData(f).entries()));
+  const d = { ...fields, champs };
   d.couleur = f.querySelector('.chip.on')?.dataset.couleur || 'rouge';
   d._touched = f.dataset.colorTouched === '1';
   d._hand = f.dataset.hand || ''; d._auto = f.dataset.auto || ''; d._voice = $('voiceText')?.value || '';
@@ -268,15 +278,17 @@ export const reselect = () => !selected ? closeSheet()
 export const setChip = (couleur) => $('chips')?.querySelectorAll('.chip').forEach((c) => c.classList.toggle('on', c.dataset.couleur === couleur));
 
 export function prefillFromKnown(form) {
-  const id = form.dataset.id, known = findKnownWine(allBottles().filter((x) => x.id !== id), form.elements.nom.value, form.elements.millesime.value);
+  const id = form.dataset.id, year = form.elements.millesime?.value || '';
+  const known = findKnownWine(allBottles().filter((x) => x.id !== id), form.elements.nom?.value, year);
   if (!known) return;
-  const inherit = inheritableFields(known, form.elements.millesime.value);
+  const inherit = inheritableFields(known, year);
+  for (const key of inheritableCustomKeys(getFiche())) inherit[`champ_${key}`] = fieldValue(known, key);
   let n = 0;
-  for (const k of ['appellation', 'region', 'cepage', 'apogee', 'prix']) {
-    const el = form.elements[k]; if (inherit[k] && !el.value.trim()) { el.value = inherit[k]; n++; }
+  for (const k of Object.keys(inherit)) {
+    const el = form.elements[k]; if (k !== 'couleur' && el && inherit[k] && !el.value.trim()) { el.value = inherit[k]; n++; }
   }
   if (inherit.couleur && !form.dataset.colorTouched && !bottleAt(id)) { setChip(inherit.couleur); n++; }
-  if (n) toast(`Infos reprises de « ${known.nom} »`);
+  if (n) toast(`Infos reprises de « ${nameOf(known)} »`);
 }
 
 $('sheetBody').addEventListener('click', async (e) => {
@@ -303,7 +315,7 @@ $('sheetBody').addEventListener('click', async (e) => {
   else if (act === 'voice') { if (voice) stopVoice(true); else startVoice(); }
   else if (act === 'voice-text') runVoice({ text: $('voiceText')?.value || '' });
   else if ((act === 'drink' || act === 'remove') && parseId(id).u) {
-    if (!await ask(`Retirer « ${b.nom} » de la cave ? Sa fiche sera supprimée, et les bouteilles posées dessus descendront d'une place.`, 'Retirer')) return;
+    if (!await ask(`Retirer « ${nameOf(b)} » de la cave ? Sa fiche sera supprimée, et les bouteilles posées dessus descendront d'une place.`, 'Retirer')) return;
     if (await removeBottles([id], 'Bouteille retirée')) { if (racks[parseId(id).k]?.isCases) showCase(caseIdOf(id)); else closeSheet(); }
   }
   else if (act === 'move-case') {
@@ -334,7 +346,7 @@ $('sheetBody').addEventListener('click', async (e) => {
   }
   else if (act === 'lost-remove') {
     const caseId = selected?.caseId, lost = caseId && bottleAt(caseId); if (!lost) return;
-    if (!await ask(qty(lost) > 1 ? `Retirer ces ${qty(lost)} bouteilles « ${lost.nom || 'Sans nom'} » de la cave ?` : `Retirer la bouteille « ${lost.nom || 'Sans nom'} » de la cave ?`, 'Retirer')) return;
+    if (!await ask(qty(lost) > 1 ? `Retirer ces ${qty(lost)} bouteilles « ${nameOf(lost) || 'Sans nom'} » de la cave ?` : `Retirer la bouteille « ${nameOf(lost) || 'Sans nom'} » de la cave ?`, 'Retirer')) return;
     if (!await deleteRecord(lost.id)) return;
     refresh(); showCase(caseId); offerUndo('Bouteilles retirées', [lost]);
   }
@@ -343,7 +355,7 @@ $('sheetBody').addEventListener('click', async (e) => {
   }
   else if (act === 'drink' && qty(b) > 1) { const after = { ...b, quantite: qty(b) - 1 }; if (await saveRecord(after)) { refresh(); reselect(); offerUndo('Une bouteille de moins', [b], [after]); } }
   else if (act === 'drink' || act === 'remove') {
-    if (!await ask(`Retirer « ${b.nom} » de la cave ? Sa fiche sera supprimée.`)) return;
+    if (!await ask(`Retirer « ${nameOf(b)} » de la cave ? Sa fiche sera supprimée.`)) return;
     if (!await deleteRecord(id)) return;
     refresh(); closeSheet(); offerUndo('Bouteille retirée', [b]);
   }
@@ -422,12 +434,13 @@ $('sheetBody').addEventListener('submit', async (e) => {
   if (e.target.id === 'form') {
     const id = e.target.dataset.id, old = bottleAt(id), more = e.submitter?.value === 'more';
     const d = Object.fromEntries(Object.entries(formDraft()).filter(([k]) => !k.startsWith('_')));
-    for (const k in d) d[k] = String(d[k]).trim();
+    for (const k in d) if (k !== 'champs') d[k] = String(d[k]).trim();
+    d.champs = Object.fromEntries(Object.entries(d.champs).map(([k, v]) => [k, String(v).trim()]));
     if (!d.nom) return toast('Indiquez au moins le nom');
     const snap = correctionSnapshot(e.target);
     if (isCasesRack(parseId(id).k)) { await submitCaseForm(id, d, more, snap); return; }
-    const rec = { ...old, ...d, quantite: qty(d), id, photo: draftPhoto, ajout: old?.ajout || Date.now() };
-    delete rec.vide; delete rec.demo;
+    const rec = { ...old, ...d, champs: mergeChamps(old?.champs, d.champs), quantite: qty(d), id, photo: draftPhoto, ajout: old?.ajout || Date.now() };
+    delete rec.vide; delete rec.demo; if (rec.champs === undefined) delete rec.champs;
     if (!await saveRecord(rec)) return;
     learnFromSave(snap, rec);
     refresh(); const { k, c, r } = parseId(id); selectSlot(k, c, r); saved('Fiche enregistrée');
@@ -468,8 +481,9 @@ async function leaveConfigForm(what) {
 }
 
 async function submitCaseForm(id, d, more, snap) {
-  const wine = wineOf({ ...d, photo: draftPhoto });
+  const wineWith = (champs) => wineOf({ ...d, champs, photo: draftPhoto });
   if (!parseId(id).u) {
+    const wine = wineWith(mergeChamps(undefined, d.champs));
     const n = qty(d), added = await addToCase(id, wine, n); if (!added) return;
     learnFromSave(snap, wine);
     refresh(); showCase(id, added.map((b) => b.id)); saved(n > 1 ? `${n} bouteilles ajoutées` : 'Bouteille ajoutée');
@@ -477,12 +491,17 @@ async function submitCaseForm(id, d, more, snap) {
     return;
   }
   const old = bottleAt(id); if (!old) return closeSheet();
-  const rec = { ...old, ...wine, id, pile: old.pile }; delete rec.demo;
-  const changed = WINE_FIELDS.filter((f) => (rec[f] ?? '') !== (old[f] ?? ''));
-  const twins = pileOf(allBottles(), caseIdOf(id)).filter((x) => x.id !== id && norm(x.nom) === norm(old.nom) && (x.millesime || '') === (old.millesime || ''));
+  const champs = mergeChamps(old.champs, d.champs), rec = { ...old, ...wineWith(champs), id, pile: old.pile };
+  delete rec.demo; if (!champs) delete rec.champs;
+  const champEdits = champsChanges(old.champs, rec.champs);
+  const changed = WINE_FIELDS.filter((f) => (f === 'champs' ? Object.keys(champEdits).length > 0 : (rec[f] ?? '') !== (old[f] ?? '')));
+  const twins = pileOf(allBottles(), caseIdOf(id)).filter((x) => x.id !== id && norm(nameOf(x)) === norm(nameOf(old)) && (x.millesime || '') === (old.millesime || ''));
   let others = [];
   if (changed.length && twins.length && await ask(`Appliquer aussi ces changements aux ${twins.length} autre${twins.length > 1 ? 's' : ''} bouteille${twins.length > 1 ? 's' : ''} identique${twins.length > 1 ? 's' : ''} (même vin, même millésime) de cette case ?`, 'Oui, à toutes', 'Non, celle-ci')) {
-    others = twins.map((x) => { const y = { ...x }; for (const f of changed) y[f] = rec[f]; delete y.demo; return y; });
+    others = twins.map((x) => {
+      const y = { ...x }; for (const f of changed) y[f] = f === 'champs' ? mergeChamps(x.champs, champEdits) : rec[f];
+      if (y.champs === undefined) delete y.champs; delete y.demo; return y;
+    });
   }
   if (!await persistBatch([rec, ...others], [])) return;
   learnFromSave(snap, rec);
@@ -515,7 +534,7 @@ function updateBanner() {
 
   $('bannerDone').textContent = mode.type === 'move-case' ? 'Annuler' : 'Terminé';
   if (mode.type === 'move-case') { $('bannerText').textContent = `Touchez la case où déplacer ${mode.n > 1 ? `ces ${mode.n} bouteilles` : 'cette bouteille'}`; return; }
-  const nom = mode.source.nom || 'cette bouteille';
+  const nom = nameOf(mode.source) || 'cette bouteille';
   $('bannerText').textContent = mode.type === 'copy'
     ? `Touchez chaque emplacement où ranger aussi « ${nom} »${mode.added ? ` (${mode.added} ajouté${mode.added > 1 ? 's' : ''})` : ''}`
     : `Touchez le nouvel emplacement de « ${nom} »`;

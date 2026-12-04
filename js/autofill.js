@@ -1,16 +1,22 @@
 import { getApiKey, scanLabel, scanErrorMessage, readVoice, testApiKey, clearApiKey } from './scan.js';
-import { corrListHtml, esc, fillMessage, memoryRows, mergeVoice, pickSet } from './lib.js';
+import { corrListHtml, esc, fillableFields, fillMessage, memoryRows, mergeVoice, pickSet } from './lib.js';
 import { bottleAt } from './data.js';
 import { draftPhoto, newScanToken, openSheet, prefillFromKnown, scanToken, setChip } from './sheet.js';
 import { $ } from './util.js';
 import { correctOut, getMemory, preloadDict, showCorrections } from './corrections.js';
+import { getFiche } from './fiche.js';
 
-const SCAN_FIELDS = ['nom', 'millesime', 'appellation', 'region', 'cepage'];
+const PHOTO_STANDARD = ['millesime', 'appellation', 'region', 'cepage'];
+const scanFields = (fields) => ['nom', ...fields.standard.filter((k) => PHOTO_STANDARD.includes(k))];
+const scanValues = (out, fields) => [
+  ...scanFields(fields).map((k) => [k, out[k]]),
+  ...fields.custom.map((c) => [`champ_${c.key}`, out.champs?.[c.key]]),
+];
 
-function applyScan(form, out) {
+function applyScan(form, out, fields) {
   let n = 0; const set = {};
-  for (const k of SCAN_FIELDS) {
-    const el = form.elements[k]; if (out[k] && !el.value.trim()) { el.value = out[k]; set[k] = String(out[k]); n++; }
+  for (const [k, v] of scanValues(out, fields)) {
+    const el = form.elements[k]; if (el && v && !el.value.trim()) { el.value = v; set[k] = String(v); n++; }
   }
   if (out.couleur && !form.dataset.colorTouched && !bottleAt(form.dataset.id)) { setChip(out.couleur); n++; }
   return { n, set };
@@ -25,17 +31,18 @@ export async function runScan() {
   const say = (cls, text) => { status.className = 'scan ' + cls; status.textContent = text; };
   say('busy', 'Lecture de l\'étiquette…');
   preloadDict();
+  const fields = fillableFields(getFiche());
   try {
-    const out = await scanLabel({ dataUrl: draftPhoto, apiKey: key });
+    const out = await scanLabel({ dataUrl: draftPhoto, apiKey: key, fields });
     const gone = () => { const f = $('form'); return token !== scanToken || !f || f.dataset.id !== id; };
     if (gone()) return;
 
-    const notes = await correctOut(out, SCAN_FIELDS.filter((k) => !$('form').elements[k].value.trim()), id);
+    const notes = await correctOut(out, scanFields(fields).filter((k) => $('form').elements[k] && !$('form').elements[k].value.trim()), id);
     if (gone()) return;
-    const f = $('form'), { n, set } = applyScan(f, out);
+    const f = $('form'), { n, set } = applyScan(f, out, fields);
     const corrected = showCorrections(f, pickSet(notes, set));
     if (!n) {
-      const read = ['nom', 'millesime', 'appellation', 'region', 'cepage'].some((k) => out[k]);
+      const read = scanValues(out, fields).some(([, v]) => v);
       return read ? say('ok', 'Étiquette lue : vos saisies ont été conservées.') : say('err', 'Rien de lisible trouvé sur la photo : saisissez les informations à la main.');
     }
     prefillFromKnown(f);
@@ -152,7 +159,7 @@ export async function runVoice({ audio, text }) {
   say('busy', 'Je remplis la fiche…');
   preloadDict();
   try {
-    const out = await readVoice({ audio, text, before, apiKey: key, year: new Date().getFullYear() });
+    const out = await readVoice({ audio, text, before, apiKey: key, year: new Date().getFullYear(), fields: fillableFields(getFiche()) });
     const gone = () => { const f = $('form'); return token !== scanToken || !f || f.dataset.id !== id; };
     if (gone()) return;
     const heard = audio ? [before, out.transcription].filter(Boolean).join(' ') : String(text);
@@ -160,7 +167,7 @@ export async function runVoice({ audio, text }) {
     const fields = [...$('form').elements].filter((el) => el.name && el.type !== 'hidden' && el.type !== 'submit').map((el) => el.name).concat('couleur');
 
     const hand = listOf($('form').dataset.hand);
-    const notes = await correctOut(out, fields.filter((k) => !hand.includes(k)), id);
+    const notes = await correctOut(out, fields.filter((k) => !hand.includes(k) && !k.startsWith('champ_')), id);
     if (gone()) return;
     const f = $('form');
 

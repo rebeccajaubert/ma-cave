@@ -4,6 +4,7 @@ import { markHand } from './autofill.js';
 import { dropCorrection } from './corrections.js';
 import { copiesInfo, lastBackupText, storageLine, storageProtected } from './backup.js';
 import { styleOf } from './cases.js';
+import { isShown } from './fiche.js';
 import { DEV, TYPES, UNDO_CONFIG_KEY, allBottles, colIdx, colNo, config, rackName, persist, records, writeConfig } from './data.js';
 import { inRack, last, racks, rk, showRack } from './scene.js';
 import { groupRows, rowHtml, sortBottles } from './search.js';
@@ -33,7 +34,7 @@ export function showMenu() {
     <p class="cave-sum">${esc(caveSummary(totalBottles(shown), total - filled))}</p>
     <div class="cave-sec">Ma cave</div>
     ${caveRow('inventory', 'bottle', 'Mes bouteilles')}
-    ${caveRow('soon', 'glass', 'À boire bientôt')}
+    ${isShown('apogee') ? caveRow('soon', 'glass', 'À boire bientôt') : ''}
     ${caveRow('config', 'grid', 'Rangement de la cave')}
     <div class="cave-sec">Mes données</div>
     ${caveRow('export', 'shield', 'Sauvegarder mes données', `Dernière sauvegarde : ${lastBackupText()}`)}
@@ -47,6 +48,7 @@ export function showSettings() {
   closeSheet();
   const demo = [...records.values()].some((b) => b.demo);
   openSheet('Réglages', `
+    ${caveRow('fiche', 'sliders', 'Ma fiche', 'Choisir les champs de la fiche')}
     ${caveRow('scan-settings', 'camera', 'Lecture automatique (photo et voix)', getApiKey() ? 'Activée' : 'Non activée')}
     ${caveRow('import', 'restore', 'Restaurer une sauvegarde')}
     ${copiesInfo.length ? caveRow('snapshots', 'clock', 'Revenir en arrière', 'Copies de sécurité') : ''}
