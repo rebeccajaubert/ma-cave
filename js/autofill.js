@@ -1,7 +1,7 @@
 import { getApiKey, scanLabel, scanErrorMessage, readVoice, testApiKey, clearApiKey } from './scan.js';
 import { corrListHtml, esc, fillableFields, fillMessage, memoryRows, mergeVoice, pickSet } from './lib.js';
 import { bottleAt } from './data.js';
-import { draftPhoto, newScanToken, openSheet, prefillFromKnown, scanToken, setChip } from './sheet.js';
+import { draftPhoto, hideSuggest, newScanToken, openSheet, prefillFromKnown, scanToken, setChip } from './sheet.js';
 import { $ } from './util.js';
 import { correctOut, getMemory, preloadDict, showCorrections } from './corrections.js';
 import { getFiche } from './fiche.js';
@@ -15,6 +15,7 @@ const scanValues = (out, fields) => [
 
 function applyScan(form, out, fields) {
   let n = 0; const set = {};
+  hideSuggest();
   for (const [k, v] of scanValues(out, fields)) {
     const el = form.elements[k]; if (el && v && !el.value.trim()) { el.value = v; set[k] = String(v); n++; }
   }
@@ -172,6 +173,7 @@ export async function runVoice({ audio, text }) {
     const f = $('form');
 
     const { set, auto } = mergeVoice(out, { hand: listOf(f.dataset.hand), auto: listOf(f.dataset.auto), fields });
+    hideSuggest();
     for (const [k, val] of Object.entries(set)) {
       if (k === 'couleur') { setChip(val); continue; }
       const el = f.elements[k]; if (!el) continue;

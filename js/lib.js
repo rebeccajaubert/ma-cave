@@ -1518,16 +1518,24 @@ export function suggestionRow(entry, fiche) {
   return { title: displayName(f, entry) || fieldValue(entry, 'nom'), detail: detail.join(' · ') };
 }
 
+const SAME_YEAR_ONLY = ['apogee', 'prix'];
+const CATALOGUE_ONLY = ['note', 'commentaire'];
+const NAME_MAX_ROWS = 2;
+
 export function fillPlan(entry, fiche, current) {
   const f = normalizeFiche(fiche), values = isPlainObject(current?.values) ? current.values : {};
   const fields = {}, nom = fieldValue(entry, 'nom');
   if (!isPlainObject(entry) || !nom) return { fields, couleur: '' };
   fields.nom = nom;
+  const typed = (key) => String(values[key] ?? '').trim();
   const { standard, custom } = fillableFields(f);
   for (const key of [...standard, ...custom.map((x) => x.key)]) {
     const value = fieldValue(entry, key);
-    if (value && !String(values[key] ?? '').trim()) fields[key] = value;
+    if (value && !typed(key)) fields[key] = value;
   }
+  const year = isFieldVisible(f, 'millesime') ? typed('millesime') || fields.millesime || '' : null;
+  if (year !== fieldValue(entry, 'millesime')) for (const key of SAME_YEAR_ONLY) delete fields[key];
+  if (entry.source !== 'excel') for (const key of CATALOGUE_ONLY) delete fields[key];
   const couleur = !current?.couleurTouched && WINE_COLORS.includes(entry.couleur) ? entry.couleur : '';
   return { fields, couleur };
 }
@@ -1536,10 +1544,12 @@ export function suggestionList(placed, catalogue, text, fiche, limit = SUGGEST_M
   const f = normalizeFiche(fiche), seen = new Set(), out = [];
   const mine = Array.isArray(placed) ? placed.filter(isPlainObject).sort(byNewest) : [];
   const found = [...searchCatalogue(mine, text, Infinity), ...searchCatalogue(catalogue, text, Infinity)];
+  const perName = new Map();
   for (const e of found) {
-    const key = suggestKey(f, e);
-    if (seen.has(key)) continue;
+    const key = suggestKey(f, e), name = norm(displayName(f, e));
+    if (!fieldValue(e, 'nom') || seen.has(key) || (perName.get(name) || 0) >= NAME_MAX_ROWS) continue;
     seen.add(key);
+    perName.set(name, (perName.get(name) || 0) + 1);
     out.push(e);
     if (out.length >= limit) break;
   }

@@ -198,7 +198,7 @@ function showForm(id, draft = null) {
   const known = allBottles().filter((x) => x.id !== id), shown = fiche.fields.filter((x) => x.visible && !FICHE_FIXED.includes(x.key));
   const datalist = (key) => `<datalist id="${listId(key)}">${suggestionsFor(known, key).slice(0, 200).map((x) => `<option value="${esc(x)}"></option>`).join('')}</datalist>`;
   openSheet(existing ? 'Modifier la fiche' : inCase ? 'Ajouter des bouteilles' : 'Nouvelle fiche', `
-    <form id="form" data-id="${id}" autocomplete="off">
+    <form id="form" data-id="${id}"${existing ? ' data-edit="1"' : ''} autocomplete="off">
       <div class="loc">${locText(id)}</div>
       <div class="field">Remplir automatiquement
         <div class="autofill">
@@ -211,8 +211,8 @@ function showForm(id, draft = null) {
         <div id="voiceZone"></div>
         <div id="scanStatus" class="scan" role="status" aria-live="polite">${hasKey ? '' : 'Astuce : activez « Lecture automatique » (menu, « Réglages ») pour remplir la fiche à partir d\'une photo ou de la voix.'}</div>
       </div>
-      <label>${label('nom')}<input name="nom" value="${esc(fieldValue(b, 'nom'))}" placeholder="Château Margaux" required aria-autocomplete="list" aria-controls="suggest" aria-expanded="false"></label>
-      <ul id="suggest" class="suggest" role="listbox" aria-label="Vins déjà connus" hidden></ul>
+      <label>${label('nom')}<input name="nom" value="${esc(fieldValue(b, 'nom'))}" placeholder="Château Margaux" required aria-controls="suggest"></label>
+      <ul id="suggest" class="suggest" aria-label="Vins déjà connus" hidden></ul>
       <div class="field">${label('couleur')}
         <div class="chips" id="chips">${Object.entries(TYPES).map(([k, t]) =>
           `<button type="button" class="chip${(b.couleur || 'rouge') === k ? ' on' : ''}" data-couleur="${k}"><span class="dot" style="background:${t.css}"></span>${t.nom}</button>`).join('')}</div>
@@ -295,30 +295,40 @@ export function prefillFromKnown(form) {
 
 const SUGGEST_DELAY_MS = 120;
 const BLUR_HIDE_MS = 300;
+const SMALL_VIEW_PX = 520;
+const SUGGEST_ROWS = 6;
+const SUGGEST_ROWS_SMALL = 4;
 let suggestSeq = 0;
 let suggested = [];
 const formName = (key) => (isCustomKey(key) ? `champ_${key}` : key);
 const isNomInput = (el) => el?.name === 'nom' && el.form?.id === 'form';
 
-function hideSuggest() {
+export function hideSuggest() {
   suggestSeq++; suggested = [];
   const ul = $('suggest'); if (!ul) return;
   ul.hidden = true; ul.innerHTML = '';
-  $('form')?.elements.nom?.setAttribute('aria-expanded', 'false');
+}
+function bringNomToTop(form) {
+  const label = form.elements.nom?.closest('label'), body = $('sheetBody');
+  if (label) body.scrollTop += label.getBoundingClientRect().top - body.getBoundingClientRect().top;
 }
 function showSuggest(form, text) {
   const fiche = getFiche(), id = form.dataset.id;
-  const found = suggestionList(allBottles().filter((x) => x.id !== id), getCatalogue(), text, fiche);
+  const small = (globalThis.visualViewport?.height ?? window.innerHeight) < SMALL_VIEW_PX;
+  const found = suggestionList(allBottles().filter((x) => x.id !== id), getCatalogue(), text, fiche, small ? SUGGEST_ROWS_SMALL : SUGGEST_ROWS);
   if (!found.length) return hideSuggest();
   suggested = found;
-  $('suggest').innerHTML = found.map((entry, i) => {
+  const ul = $('suggest'), opening = ul.hidden;
+  ul.innerHTML = found.map((entry, i) => {
     const { title, detail } = suggestionRow(entry, fiche);
-    return `<li role="presentation"><button type="button" role="option" data-sug="${i}"><b>${esc(title)}</b>${detail ? `<small>${esc(detail)}</small>` : ''}</button></li>`;
+    return `<li><button type="button" data-sug="${i}"><b>${esc(title)}</b>${detail ? `<small>${esc(detail)}</small>` : ''}</button></li>`;
   }).join('');
-  $('suggest').hidden = false; form.elements.nom.setAttribute('aria-expanded', 'true');
+  ul.hidden = false;
+  if (opening) bringNomToTop(form);
 }
 function scheduleSuggest(input) {
   const form = input.form, text = input.value;
+  if (form.dataset.edit) return;
   if (norm(text).replace(/[^a-z0-9]/g, '').length < 2) return hideSuggest();
   const seq = ++suggestSeq;
   setTimeout(() => { if (seq === suggestSeq && $('form') === form && document.activeElement === input) showSuggest(form, text); }, SUGGEST_DELAY_MS);
@@ -337,6 +347,7 @@ function acceptSuggestion(i) {
   }
   form.dataset.auto = auto.filter((k) => !Object.keys(fields).map(formName).includes(k)).join(',');
   if (couleur) setChip(couleur);
+  form.dataset.picked = fields.nom;
   toast(`Infos reprises de « ${suggestionRow(entry, fiche).title} »`);
   const all = [...form.elements], after = all.slice(all.indexOf(form.elements.nom) + 1);
   const next = after.find((el) => el.name && !['hidden', 'submit', 'button'].includes(el.type) && !el.value.trim());
@@ -493,7 +504,9 @@ $('sheetBody').addEventListener('click', async (e) => {
 });
 
 $('sheetBody').addEventListener('change', (e) => {
-  if (['nom', 'millesime'].includes(e.target.name) && e.target.form?.id === 'form') prefillFromKnown(e.target.form);
+  if (e.target.form?.id !== 'form' || !['nom', 'millesime'].includes(e.target.name)) return;
+  if (e.target.name === 'nom' && e.target.value === e.target.form.dataset.picked) return;
+  prefillFromKnown(e.target.form);
 });
 $('sheetBody').addEventListener('submit', async (e) => {
   e.preventDefault();

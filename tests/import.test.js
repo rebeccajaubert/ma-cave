@@ -459,7 +459,7 @@ test('suggestionRow : nom selon la fiche, puis millésime et appellation', () =>
 test('fillPlan : ne remplit que les champs vides et visibles, nom remplacé', () => {
   const plan = fillPlan(pick, CUVEE_FICHE, { values: { nom: 'cha', millesime: '2020', region: '  ' }, couleurTouched: false });
   assert.deepEqual(plan, {
-    fields: { nom: 'Château Lagune', apogee: '2030', appellation: 'Haut-Médoc', region: 'Bordeaux', prix: '25', commentaire: 'Cadeau', x1: 'Grand Vin' },
+    fields: { nom: 'Château Lagune', appellation: 'Haut-Médoc', region: 'Bordeaux', commentaire: 'Cadeau', x1: 'Grand Vin' },
     couleur: 'blanc',
   });
 });
@@ -492,7 +492,7 @@ test('suggestionList : bouteilles placées d\'abord, sans doublon, plafonnée', 
     { id: 'c3', nom: 'Château Lagune', millesime: '2018', champs: {} },
   ];
   const got = suggestionList(placed, catalogue, 'cha', DEFAULT_FICHE);
-  assert.deepEqual(got.map((e) => e.id), ['A:0:1', 'A:0:2', 'c2', 'c3']);
+  assert.deepEqual(got.map((e) => e.id), ['A:0:1', 'A:0:2', 'c3']);
   assert.deepEqual(suggestionList(placed, catalogue, 'cha', DEFAULT_FICHE, 2).map((e) => e.id), ['A:0:1', 'A:0:2']);
   assert.deepEqual(suggestionList(placed, catalogue, 'c', DEFAULT_FICHE), []);
   assert.deepEqual(suggestionList(placed, catalogue, 'zzz', DEFAULT_FICHE), []);
@@ -505,4 +505,40 @@ test('suggestionList : nom composé selon la fiche, listes vides ou abîmées to
   assert.deepEqual(suggestionList([], [], 'lag', DEFAULT_FICHE), []);
   assert.deepEqual(suggestionList(undefined, null, 'lag', DEFAULT_FICHE), []);
   assert.equal(suggestionList(Array.from({ length: 20 }, (_, i) => ({ id: `A:0:${i}`, nom: `Lagune ${i}` })), [], 'lag', DEFAULT_FICHE).length, 6);
+});
+
+const talbot = { id: 'B:0:0', nom: 'Château Talbot', couleur: 'rouge', millesime: '2016', appellation: 'Saint-Julien', region: 'Bordeaux', cepage: 'Cabernet', apogee: '2028', prix: '55', note: '18', commentaire: 'Offerte par Marie', champs: { x1: 'Cavavin' } };
+const TWO_CUSTOM = addCustomField(DEFAULT_FICHE, 'Fournisseur');
+
+test('fillPlan : autre millésime saisi, ni apogée ni prix ni note ni commentaire d\'une bouteille placée', () => {
+  const plan = fillPlan(talbot, TWO_CUSTOM, { values: { nom: 'tal', millesime: '2010' }, couleurTouched: false });
+  assert.deepEqual(plan, { fields: { nom: 'Château Talbot', appellation: 'Saint-Julien', region: 'Bordeaux', cepage: 'Cabernet', x1: 'Cavavin' }, couleur: 'rouge' });
+});
+
+test('fillPlan : apogée et prix seulement pour le même millésime, saisi ou repris', () => {
+  const same = fillPlan(talbot, DEFAULT_FICHE, { values: { millesime: ' 2016 ' } }).fields;
+  assert.equal(same.apogee, '2028'); assert.equal(same.prix, '55'); assert.equal('millesime' in same, false);
+  const filled = fillPlan(talbot, DEFAULT_FICHE, { values: { millesime: '' } }).fields;
+  assert.equal(filled.millesime, '2016'); assert.equal(filled.apogee, '2028'); assert.equal(filled.prix, '55');
+  const hiddenYear = fillPlan(talbot, setFieldVisible(DEFAULT_FICHE, 'millesime', false), { values: {} }).fields;
+  assert.equal('apogee' in hiddenYear, false); assert.equal('prix' in hiddenYear, false);
+  const typedPrice = fillPlan(talbot, DEFAULT_FICHE, { values: { millesime: '2016', prix: '40' } }).fields;
+  assert.equal('prix' in typedPrice, false);
+});
+
+test('fillPlan : note et commentaire seulement depuis le catalogue', () => {
+  const placed = fillPlan(talbot, DEFAULT_FICHE, { values: { millesime: '2016' } }).fields;
+  assert.equal('note' in placed, false); assert.equal('commentaire' in placed, false);
+  const excel = fillPlan({ ...talbot, source: 'excel' }, DEFAULT_FICHE, { values: { millesime: '2016' } }).fields;
+  assert.equal(excel.note, '18'); assert.equal(excel.commentaire, 'Offerte par Marie');
+  const typed = fillPlan({ ...talbot, source: 'excel' }, DEFAULT_FICHE, { values: { millesime: '2016', commentaire: 'à moi' } }).fields;
+  assert.equal('commentaire' in typed, false);
+  const hidden = fillPlan({ ...talbot, source: 'excel' }, setFieldVisible(DEFAULT_FICHE, 'note', false), { values: { millesime: '2016' } }).fields;
+  assert.equal('note' in hidden, false);
+});
+
+test('suggestionList : deux millésimes au plus par vin, noms vides ignorés', () => {
+  const placed = ['2015', '2016', '2017', '2018'].map((y, i) => ({ id: `A:0:${i}`, nom: 'Talbot', millesime: y, ajout: i }));
+  const catalogue = [{ id: 'c0', nom: '', appellation: 'Talbotière', champs: {} }, { id: 'c1', nom: 'Talbot', millesime: '2019', champs: {} }, { id: 'c2', nom: 'Talbotin', champs: {} }];
+  assert.deepEqual(suggestionList(placed, catalogue, 'talb', DEFAULT_FICHE).map((e) => e.id), ['A:0:3', 'A:0:2', 'c2']);
 });
