@@ -1506,3 +1506,42 @@ export function catalogueFromBackup(raw) {
       ajout: Number.isFinite(e.ajout) ? e.ajout : 0,
     }));
 }
+
+const SUGGEST_MAX = 6;
+const WINE_COLORS = COLOR_WORDS.map(([c]) => c);
+const suggestKey = (f, b) => `${norm(displayName(f, b))}|${fieldValue(b, 'millesime')}`;
+const byNewest = (a, b) => (b.ajout || 0) - (a.ajout || 0);
+
+export function suggestionRow(entry, fiche) {
+  const f = normalizeFiche(fiche);
+  const detail = ['millesime', 'appellation'].filter((k) => isFieldVisible(f, k)).map((k) => fieldValue(entry, k)).filter(Boolean);
+  return { title: displayName(f, entry) || fieldValue(entry, 'nom'), detail: detail.join(' · ') };
+}
+
+export function fillPlan(entry, fiche, current) {
+  const f = normalizeFiche(fiche), values = isPlainObject(current?.values) ? current.values : {};
+  const fields = {}, nom = fieldValue(entry, 'nom');
+  if (!isPlainObject(entry) || !nom) return { fields, couleur: '' };
+  fields.nom = nom;
+  const { standard, custom } = fillableFields(f);
+  for (const key of [...standard, ...custom.map((x) => x.key)]) {
+    const value = fieldValue(entry, key);
+    if (value && !String(values[key] ?? '').trim()) fields[key] = value;
+  }
+  const couleur = !current?.couleurTouched && WINE_COLORS.includes(entry.couleur) ? entry.couleur : '';
+  return { fields, couleur };
+}
+
+export function suggestionList(placed, catalogue, text, fiche, limit = SUGGEST_MAX) {
+  const f = normalizeFiche(fiche), seen = new Set(), out = [];
+  const mine = Array.isArray(placed) ? placed.filter(isPlainObject).sort(byNewest) : [];
+  const found = [...searchCatalogue(mine, text, Infinity), ...searchCatalogue(catalogue, text, Infinity)];
+  for (const e of found) {
+    const key = suggestKey(f, e);
+    if (seen.has(key)) continue;
+    seen.add(key);
+    out.push(e);
+    if (out.length >= limit) break;
+  }
+  return out;
+}

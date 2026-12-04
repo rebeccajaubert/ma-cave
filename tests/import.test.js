@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import {
   guessPlan, applyPlan, colorFromText, dedupeWines, layoutForPlan, wineToRecord, catalogueId,
   searchCatalogue, mergeCatalogue, catalogueFromBackup, catalogueToKeep, warmCatalogueIndex, normalizeFiche, addCustomField, DEFAULT_FICHE,
-  displayName,
+  displayName, setNameField, setFieldVisible, suggestionRow, fillPlan, suggestionList,
 } from '../js/lib.js';
 
 const HEADER = ['Référence', 'Domaine', 'Couleur', 'Région', 'Appellation', 'Classement', 'Parcellaire', 'Millésime', 'Format', 'Stock 31/12/2025', 'Achats 2026', 'Écart'];
@@ -443,4 +443,66 @@ test('warmCatalogueIndex : ne change rien aux résultats et tolère une liste ab
   assert.doesNotThrow(() => warmCatalogueIndex(list));
   assert.deepEqual(searchCatalogue(list, 'mar', 5).map((e) => e.id), before);
   for (const raw of [null, undefined, {}, 'x']) assert.doesNotThrow(() => warmCatalogueIndex(raw));
+});
+
+const CUVEE_FICHE = setNameField(addCustomField(DEFAULT_FICHE, 'Cuvée'), 'x1', true);
+const pick = { id: 'p', nom: 'Château Lagune', couleur: 'blanc', millesime: '2018', appellation: 'Haut-Médoc', region: 'Bordeaux', cepage: '', apogee: '2030', prix: '25', note: '', commentaire: 'Cadeau', champs: { x1: 'Grand Vin' }, source: 'excel' };
+
+test('suggestionRow : nom selon la fiche, puis millésime et appellation', () => {
+  assert.deepEqual(suggestionRow(pick, CUVEE_FICHE), { title: 'Château Lagune – Grand Vin', detail: '2018 · Haut-Médoc' });
+  assert.deepEqual(suggestionRow({ nom: 'Pétrus' }, DEFAULT_FICHE), { title: 'Pétrus', detail: '' });
+  assert.deepEqual(suggestionRow({ nom: 'Pétrus', appellation: 'Pomerol' }, DEFAULT_FICHE), { title: 'Pétrus', detail: 'Pomerol' });
+  assert.deepEqual(suggestionRow(pick, setFieldVisible(DEFAULT_FICHE, 'millesime', false)), { title: 'Château Lagune', detail: 'Haut-Médoc' });
+  assert.deepEqual(suggestionRow({ nom: '<b>X</b>' }, DEFAULT_FICHE).title, '<b>X</b>');
+});
+
+test('fillPlan : ne remplit que les champs vides et visibles, nom remplacé', () => {
+  const plan = fillPlan(pick, CUVEE_FICHE, { values: { nom: 'cha', millesime: '2020', region: '  ' }, couleurTouched: false });
+  assert.deepEqual(plan, {
+    fields: { nom: 'Château Lagune', apogee: '2030', appellation: 'Haut-Médoc', region: 'Bordeaux', prix: '25', commentaire: 'Cadeau', x1: 'Grand Vin' },
+    couleur: 'blanc',
+  });
+});
+
+test('fillPlan : couleur touchée ou inconnue jamais changée, champs cachés jamais remplis', () => {
+  const hidden = setFieldVisible(setFieldVisible(CUVEE_FICHE, 'prix', false), 'x1', false);
+  const plan = fillPlan(pick, hidden, { values: {}, couleurTouched: true });
+  assert.equal(plan.couleur, '');
+  assert.equal('prix' in plan.fields, false);
+  assert.equal('x1' in plan.fields, false);
+  assert.equal(fillPlan({ ...pick, couleur: 'violet' }, DEFAULT_FICHE, { values: {} }).couleur, '');
+  assert.equal(fillPlan({ ...pick, couleur: '' }, DEFAULT_FICHE, {}).couleur, '');
+});
+
+test('fillPlan : vin abîmé ou état absent tolérés', () => {
+  assert.deepEqual(fillPlan({ nom: 'Pétrus', champs: 'x', prix: 12 }, CUVEE_FICHE), { fields: { nom: 'Pétrus', prix: '12' }, couleur: '' });
+  assert.deepEqual(fillPlan(null, DEFAULT_FICHE, null), { fields: {}, couleur: '' });
+});
+
+test('suggestionList : bouteilles placées d\'abord, sans doublon, plafonnée', () => {
+  const placed = [
+    { id: 'A:0:0', nom: 'Chablis', millesime: '2020', ajout: 1 },
+    { id: 'A:0:1', nom: 'chablis', millesime: '2020', ajout: 5, appellation: 'Chablis 1er cru' },
+    { id: 'A:0:2', nom: 'Chablis', millesime: '2021', ajout: 2 },
+    { id: 'A:0:3', nom: 'Pomerol', ajout: 3 },
+  ];
+  const catalogue = [
+    { id: 'c1', nom: 'Chablis', millesime: '2020', champs: {} },
+    { id: 'c2', nom: 'Chablis', millesime: '2019', champs: {} },
+    { id: 'c3', nom: 'Château Lagune', millesime: '2018', champs: {} },
+  ];
+  const got = suggestionList(placed, catalogue, 'cha', DEFAULT_FICHE);
+  assert.deepEqual(got.map((e) => e.id), ['A:0:1', 'A:0:2', 'c2', 'c3']);
+  assert.deepEqual(suggestionList(placed, catalogue, 'cha', DEFAULT_FICHE, 2).map((e) => e.id), ['A:0:1', 'A:0:2']);
+  assert.deepEqual(suggestionList(placed, catalogue, 'c', DEFAULT_FICHE), []);
+  assert.deepEqual(suggestionList(placed, catalogue, 'zzz', DEFAULT_FICHE), []);
+});
+
+test('suggestionList : nom composé selon la fiche, listes vides ou abîmées tolérées', () => {
+  const placed = [{ id: 'A:0:0', nom: 'Lagune', champs: { x1: 'Grand Vin' } }];
+  const catalogue = [{ id: 'c1', nom: 'Lagune', champs: { x1: 'Second' } }, { id: 'c2', nom: 'Lagune', champs: { x1: 'Grand Vin' } }];
+  assert.deepEqual(suggestionList(placed, catalogue, 'lag', CUVEE_FICHE).map((e) => e.id), ['A:0:0', 'c1']);
+  assert.deepEqual(suggestionList([], [], 'lag', DEFAULT_FICHE), []);
+  assert.deepEqual(suggestionList(undefined, null, 'lag', DEFAULT_FICHE), []);
+  assert.equal(suggestionList(Array.from({ length: 20 }, (_, i) => ({ id: `A:0:${i}`, nom: `Lagune ${i}` })), [], 'lag', DEFAULT_FICHE).length, 6);
 });
