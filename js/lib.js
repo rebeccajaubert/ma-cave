@@ -1093,16 +1093,23 @@ export function setNameField(f, key, on) {
 }
 
 export function resetFiche(f) {
-  return normalizeFiche({ next: normalizeFiche(f).next });
+  const cur = normalizeFiche(f);
+  const custom = cur.fields.filter((x) => isCustomKey(x.key)).map((x) => ({ ...x, visible: false }));
+  return normalizeFiche({ next: cur.next, fields: [...DEFAULT_FICHE.fields, ...custom] });
 }
 
 export function customFieldCount(f) {
   return customCount(normalizeFiche(f));
 }
 
-export function hasFieldLabel(f, label) {
+export function hasFieldLabel(f, label, exceptKey = null) {
   const wanted = norm(String(label ?? '').replace(/\s+/g, ' ').trim().slice(0, MAX_LABEL).trim());
-  return !!wanted && normalizeFiche(f).fields.some((x) => norm(x.label) === wanted);
+  return !!wanted && normalizeFiche(f).fields.some((x) => x.key !== exceptKey && norm(x.label) === wanted);
+}
+
+export function inheritableCustomKeys(f) {
+  const cur = normalizeFiche(f);
+  return cur.fields.filter((x) => isCustomKey(x.key) && !cur.nom.includes(x.key)).map((x) => x.key);
 }
 
 export const champsOf = (b) => (isPlainObject(b?.champs) ? b.champs : undefined);

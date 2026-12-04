@@ -5,7 +5,7 @@ import {
   addCustomField, renameField, setFieldVisible, moveField, removeCustomField, setNameField,
   isCustomKey, fieldValue, mergeChamps, splitChampValues, displayName, ficheRows, searchText,
   fillableFields, isFieldVisible, ficheFromBackup, suggestionsFor, suggestions, champsChanges,
-  resetFiche, customFieldCount, hasFieldLabel, champsOf,
+  resetFiche, customFieldCount, hasFieldLabel, champsOf, inheritableCustomKeys,
 } from '../js/lib.js';
 
 const keys = (f) => f.fields.map((x) => x.key);
@@ -349,15 +349,17 @@ test('isFieldVisible : vrai pour un champ visible, faux pour un champ caché ou 
   assert.equal(isFieldVisible(f, 'x9'), false);
 });
 
-test('resetFiche : retour à la fiche d\'origine sans réutiliser une clé déjà donnée', () => {
-  let f = addCustomField(DEFAULT_FICHE, 'Cuvée');
+test('resetFiche : champs standard d\'origine, champs ajoutés gardés mais cachés à la fin, sans réutiliser une clé', () => {
+  let f = addCustomField(addCustomField(DEFAULT_FICHE, 'Cuvée'), 'Lieu-dit');
   f = setFieldVisible(renameField(f, 'nom', 'Domaine'), 'prix', false);
-  f = setNameField(f, 'x1', true);
+  f = setNameField(moveField(f, 'x1', -1), 'x1', true);
   const r = resetFiche(f);
-  assert.deepEqual(r.fields, DEFAULT_FICHE.fields);
+  assert.deepEqual(r.fields, [...DEFAULT_FICHE.fields, { key: 'x1', label: 'Cuvée', visible: false }, { key: 'x2', label: 'Lieu-dit', visible: false }]);
   assert.deepEqual(r.nom, []);
-  assert.equal(r.next, 2);
-  assert.ok(keys(addCustomField(r, 'Lieu-dit')).includes('x2'));
+  assert.equal(r.next, 3);
+  assert.ok(keys(addCustomField(r, 'Parcelle')).includes('x3'));
+  assert.deepEqual(resetFiche(removeCustomField(f, 'x2')).fields.slice(-1), [{ key: 'x1', label: 'Cuvée', visible: false }]);
+  assert.equal(resetFiche(removeCustomField(f, 'x2')).next, 3);
   assert.deepEqual(resetFiche('n\'importe quoi'), DEFAULT_FICHE);
 });
 
@@ -376,6 +378,21 @@ test('hasFieldLabel : même nom sans tenir compte des majuscules, accents et esp
   assert.equal(hasFieldLabel(f, 'Lieu-dit'), false);
   assert.equal(hasFieldLabel(f, '   '), false);
   assert.equal(hasFieldLabel(f, undefined), false);
+});
+
+test('hasFieldLabel : en renommant, le champ lui-même ne compte pas', () => {
+  const f = addCustomField(DEFAULT_FICHE, 'Cuvée');
+  assert.equal(hasFieldLabel(f, 'CUVEE', 'x1'), false);
+  assert.equal(hasFieldLabel(f, 'Région', 'x1'), true);
+  assert.equal(hasFieldLabel(f, 'cuvée', 'region'), true);
+});
+
+test('inheritableCustomKeys : les champs ajoutés repris d\'un vin connu, sauf ceux du nom', () => {
+  const f = addCustomField(addCustomField(DEFAULT_FICHE, 'Cuvée'), 'Lieu-dit');
+  assert.deepEqual(inheritableCustomKeys(f), ['x1', 'x2']);
+  assert.deepEqual(inheritableCustomKeys(setNameField(f, 'x1', true)), ['x2']);
+  assert.deepEqual(inheritableCustomKeys(DEFAULT_FICHE), []);
+  assert.deepEqual(inheritableCustomKeys(null), []);
 });
 
 test('des champs illisibles (texte au lieu d\'un objet) sont lus comme absents', () => {

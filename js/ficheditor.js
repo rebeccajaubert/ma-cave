@@ -96,7 +96,7 @@ async function removeField(key) {
 }
 
 async function resetLayout() {
-  if (!await ask('Revenir à la fiche d\'origine ? Les champs reprennent leur nom et leur ordre de départ, les champs ajoutés sont retirés. Ce qui est écrit dans vos fiches est gardé.', 'Revenir')) return;
+  if (!await ask('Revenir à la fiche d\'origine ? Les champs reprennent leur nom et leur ordre de départ. Les champs que vous avez ajoutés seront cachés, pas effacés : vous pourrez les réafficher. Ce qui est écrit dans vos fiches est gardé.', 'Revenir')) return;
   if (apply(resetFiche(getFiche()), null, 'fiche-reset')) toast('Fiche d\'origine rétablie');
 }
 
@@ -105,6 +105,8 @@ function rename(input) {
   const before = getFiche().fields.find((x) => x.key === key);
   if (before && input.value === before.label) return;
   const next = renameField(getFiche(), key, input.value);
+  const wanted = next.fields.find((x) => x.key === key)?.label;
+  if (hasFieldLabel(getFiche(), wanted, key)) { input.value = before?.label || ''; toast('Un autre champ porte déjà ce nom'); return; }
   if (!saveFiche(next)) { toast(BLOCKED); input.value = before?.label || ''; return; }
   const after = next.fields.find((x) => x.key === key);
   if (!after) return;

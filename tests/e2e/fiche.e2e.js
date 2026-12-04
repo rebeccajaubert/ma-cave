@@ -165,6 +165,37 @@ describe('fiche modulable (Chrome, format iPhone)', { skip }, () => {
     });
   }
 
+  test('un nom de champ piégé s\'affiche comme du texte dans la fiche de la bouteille', async () => {
+    const trap = '<img src=x onerror="window.__xss=1">';
+    await setup({ ls: { 'cave-fiche': addCustomField(DEFAULT_FICHE, trap) }, records: [{ id: 'ID:0:0', nom: 'Chablis', couleur: 'blanc', quantite: 1, champs: { x1: 'Vieilles vignes' }, ajout: 1 }] });
+    const seen = await page.run(async () => {
+      window.__cave.selectSlot('ID', 0, 0); await window.__until(() => document.querySelector('#sheetBody [data-act="edit"]'));
+      await new Promise((r) => setTimeout(r, 300));
+      const facts = [...document.querySelectorAll('#sheetBody .facts dt')].map((dt) => `${dt.textContent}=${dt.nextElementSibling.textContent}`);
+      return { xss: window.__xss, facts, imgs: document.querySelectorAll('#sheetBody .facts img').length };
+    });
+    assert.equal(seen.xss, undefined);
+    assert.equal(seen.imgs, 0);
+    assert.ok(seen.facts.includes(`${trap}=Vieilles vignes`), seen.facts.join(' | '));
+  });
+
+  test('case : changer la cuvée d\'une bouteille ne propose que les bouteilles de la même ligne', async () => {
+    const bottle = (i, x1) => ({ id: `G:1:1:b${i}`, pile: i, nom: 'Pommard', millesime: '2018', couleur: 'rouge', champs: { x1 }, ajout: i + 1 });
+    const records = [bottle(0, 'Les Charmots'), bottle(1, 'Clos'), bottle(2, 'Les Charmots'), bottle(3, 'Clos'), bottle(4, 'Les Charmots')];
+    await setup({ ls: { 'cave-fiche': CUVEE }, records });
+    const dialog = await page.run(async () => {
+      const Sh = await import('./js/sheet.js'); Sh.goTo('G:1:1:b0'); await window.__until(() => document.querySelector('#sheetBody [data-act="edit"]'));
+      document.querySelector('#sheetBody [data-act="edit"]').click(); await window.__until(() => document.getElementById('form'));
+      const f = document.getElementById('form'); f.elements.champ_x1.value = 'Les Charmots VV'; f.requestSubmit();
+      await window.__until(() => !document.getElementById('dialog').hidden);
+      const text = document.getElementById('dialogText').textContent; document.getElementById('dialogOk').click();
+      await window.__until(async () => (await window.__cave.store.getAll()).filter((b) => b.champs?.x1 === 'Les Charmots VV').length === 3);
+      return text;
+    });
+    assert.match(dialog, /aux 2 autres bouteilles/);
+    assert.deepEqual((await allRecords()).map((b) => `${b.id}=${b.champs.x1}`), ['G:1:1:b0=Les Charmots VV', 'G:1:1:b1=Clos', 'G:1:1:b2=Les Charmots VV', 'G:1:1:b3=Clos', 'G:1:1:b4=Les Charmots VV']);
+  });
+
   test('écran « Ma fiche » : ajouter, renommer, cacher, déplacer, retirer avec confirmation, revenir à l\'origine', async () => {
     await setup();
     await page.run(async () => {
@@ -193,6 +224,13 @@ describe('fiche modulable (Chrome, format iPhone)', { skip }, () => {
     assert.deepEqual(await storedFiche(), renamed, 'rien n\'est écrit');
     await act((sel) => { const i = document.querySelector(`${sel} [data-label]`); i.value = 'Région'; i.blur(); }, row('region'));
 
+    const refused = await act(async (sel) => {
+      const i = document.querySelector(`${sel} [data-label]`); i.focus(); i.value = ' CUVEE '; i.dispatchEvent(new Event('change', { bubbles: true }));
+      return { value: i.value, toast: document.getElementById('toast').textContent };
+    }, row('prix'));
+    assert.deepEqual(refused, { value: 'Prix (€)', toast: 'Un autre champ porte déjà ce nom' });
+    assert.deepEqual(await storedFiche(), renamed, 'un nom déjà pris n\'est pas enregistré');
+
     await act((sel) => document.querySelector(`${sel} [data-act="fiche-eye"]`).click(), row('prix'));
     const hidden = setFieldVisible(renamed, 'prix', false);
     assert.deepEqual(await storedFiche(), hidden);
@@ -210,9 +248,16 @@ describe('fiche modulable (Chrome, format iPhone)', { skip }, () => {
     const removed = removeCustomField(moved, 'x1');
     assert.deepEqual(await storedFiche(), removed);
 
+    await act(() => { const f = document.getElementById('ficheAddForm'); f.elements.label.value = 'Lieu-dit'; document.querySelector('[data-act="fiche-add"]').click(); });
+    const withLieu = addCustomField(removed, 'Lieu-dit');
+    assert.deepEqual(await storedFiche(), withLieu);
+
     await act(() => { window.__answer(); document.querySelector('[data-act="fiche-reset"]').click(); });
     await act(() => window.__until(() => document.querySelector('#ficheEd .fed-row[data-key="nom"] [data-label]').value !== 'Domaine'));
-    assert.deepEqual(await storedFiche(), resetFiche(removed));
-    assert.equal((await storedFiche()).next, 2, 'la clé du champ retiré n\'est pas réutilisée');
+    const reset = await storedFiche();
+    assert.deepEqual(reset, resetFiche(withLieu));
+    assert.deepEqual(reset.fields.slice(-1), [{ key: 'x2', label: 'Lieu-dit', visible: false }], 'le champ ajouté est caché, pas effacé');
+    assert.equal(reset.next, 3, 'la clé du champ retiré n\'est pas réutilisée');
+    assert.equal(await act((sel) => document.querySelector(`${sel} [data-act="fiche-eye"]`).textContent, row('x2')), 'Cachée');
   });
 });

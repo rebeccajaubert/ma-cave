@@ -1,4 +1,4 @@
-import { forget, forgetQuestion, memoryRows, slotId, parseId, caseIdOf, qty, BOTTLE_D, pileOf, moveCase, undoMoveCase, norm, esc, suggestionsFor, fieldValue, ficheRows, isCustomKey, mergeChamps, splitChampValues, champsChanges, FICHE_FIXED, FICHE_STANDARD, findKnownWine, inheritableFields, clamp, placeLost, undoPlaceLost, realRecordCount, totalBottles, normalizeConfig, stepProblem, problemText, newRackKey, findFreeSpot } from './lib.js';
+import { forget, forgetQuestion, memoryRows, slotId, parseId, caseIdOf, qty, BOTTLE_D, pileOf, moveCase, undoMoveCase, norm, esc, suggestionsFor, fieldValue, ficheRows, isCustomKey, mergeChamps, splitChampValues, champsChanges, FICHE_FIXED, FICHE_STANDARD, findKnownWine, inheritableFields, inheritableCustomKeys, clamp, placeLost, undoPlaceLost, realRecordCount, totalBottles, normalizeConfig, stepProblem, problemText, newRackKey, findFreeSpot } from './lib.js';
 import { getApiKey, cleanApiKey, setApiKey, clearApiKey } from './scan.js';
 import { canRecord, checkScanKey, markHand, runScan, runVoice, showCorrectionsList, showScanSettings, showVoiceZone, startVoice, stopVoice, voice } from './autofill.js';
 import { exportData, restoreCopy, showCopies } from './backup.js';
@@ -167,8 +167,8 @@ function detailLabel({ key, label }) {
 }
 function showCard(b) {
   const t = typeOf(b), q = qty(b), f = [];
-  const add = (k, v) => v && f.push(`<dt>${k}</dt><dd>${esc(v)}</dd>`);
-  add('Couleur', t.nom);
+  const add = (k, v) => v && f.push(`<dt>${esc(k)}</dt><dd>${esc(v)}</dd>`);
+  add(getFiche().fields.find((x) => x.key === 'couleur').label, t.nom);
   for (const row of ficheRows(getFiche(), b)) if (row.key !== 'commentaire') add(detailLabel(row), row.value);
   add('Quantité', q > 1 ? `${q} bouteilles dans cette ${styleOf(parseId(b.id).k).lieu}` : '');
   const undrawn = parseId(b.id).u && !bottleLocal(b);
@@ -282,7 +282,7 @@ export function prefillFromKnown(form) {
   const known = findKnownWine(allBottles().filter((x) => x.id !== id), form.elements.nom?.value, year);
   if (!known) return;
   const inherit = inheritableFields(known, year);
-  for (const x of getFiche().fields) if (isCustomKey(x.key)) inherit[`champ_${x.key}`] = fieldValue(known, x.key);
+  for (const key of inheritableCustomKeys(getFiche())) inherit[`champ_${key}`] = fieldValue(known, key);
   let n = 0;
   for (const k of Object.keys(inherit)) {
     const el = form.elements[k]; if (k !== 'couleur' && el && inherit[k] && !el.value.trim()) { el.value = inherit[k]; n++; }
@@ -495,7 +495,7 @@ async function submitCaseForm(id, d, more, snap) {
   delete rec.demo; if (!champs) delete rec.champs;
   const champEdits = champsChanges(old.champs, rec.champs);
   const changed = WINE_FIELDS.filter((f) => (f === 'champs' ? Object.keys(champEdits).length > 0 : (rec[f] ?? '') !== (old[f] ?? '')));
-  const twins = pileOf(allBottles(), caseIdOf(id)).filter((x) => x.id !== id && norm(x.nom) === norm(old.nom) && (x.millesime || '') === (old.millesime || ''));
+  const twins = pileOf(allBottles(), caseIdOf(id)).filter((x) => x.id !== id && norm(nameOf(x)) === norm(nameOf(old)) && (x.millesime || '') === (old.millesime || ''));
   let others = [];
   if (changed.length && twins.length && await ask(`Appliquer aussi ces changements aux ${twins.length} autre${twins.length > 1 ? 's' : ''} bouteille${twins.length > 1 ? 's' : ''} identique${twins.length > 1 ? 's' : ''} (même vin, même millésime) de cette case ?`, 'Oui, à toutes', 'Non, celle-ci')) {
     others = twins.map((x) => {
