@@ -93,7 +93,7 @@ test('parseStructureResponse : feuille inconnue, doublon, ligne d\'en-tête hors
   const s0 = goodAnswer.sheets[0];
   assert.equal(parseStructureResponse(reply({ sheets: [{ ...s0, index: 7 }] }), SHEETS), null);
   assert.equal(parseStructureResponse(reply({ sheets: [{ ...s0, index: -1 }] }), SHEETS), null);
-  assert.equal(parseStructureResponse(reply({ sheets: [{ ...s0, index: '0' }] }), SHEETS), null);
+  assert.equal(parseStructureResponse(reply({ sheets: [{ ...s0, index: 'zéro' }] }), SHEETS), null);
   assert.equal(parseStructureResponse(reply({ sheets: [{ ...s0, headerRow: 12 }] }), SHEETS), null);
   assert.equal(parseStructureResponse(reply({ sheets: [{ ...s0, headerRow: -1 }] }), SHEETS), null);
   assert.equal(parseStructureResponse(reply({ sheets: [{ ...s0, headerRow: 1.5 }] }), SHEETS), null);
@@ -105,22 +105,22 @@ test('parseStructureResponse : feuille inconnue, doublon, ligne d\'en-tête hors
 });
 
 test('parseStructureResponse : rôles hors liste, colonnes hors limites, types faux', () => {
-  const cols = [{ index: 0, role: 'nom' }, { index: 1, role: '__proto__' }, { index: 2, role: 'admin' }, { index: 3, role: 42 }, { index: 99, role: 'prix' }, { index: -1, role: 'prix' }, { index: 1.5, role: 'prix' }, null, 'x'];
+  const cols = [{ index: 0, role: 'nom' }, { index: 3, role: 'prix' }, { index: 1, role: '__proto__' }, { index: 2, role: 'admin' }, { index: 3, role: 42 }, { index: 99, role: 'prix' }, { index: -1, role: 'prix' }, { index: 1.5, role: 'prix' }, null, 'x'];
   const plan = parseStructureResponse(reply({ sheets: [{ index: 0, use: true, headerRow: 1, columns: cols, nameColumns: [] }] }), SHEETS);
-  assert.deepEqual(plan.sheets[0].columns.map((c) => c.role), ['nom', '', '', '', '']);
+  assert.deepEqual(plan.sheets[0].columns.map((c) => c.role), ['nom', '', '', 'prix', '']);
   assert.equal(Object.getPrototypeOf(plan.sheets[0]), Object.prototype);
 });
 
 test('parseStructureResponse : deux colonnes « nom » -> la première garde le rôle', () => {
-  const cols = [{ index: 1, role: 'nom' }, { index: 0, role: 'nom' }];
+  const cols = [{ index: 1, role: 'nom' }, { index: 0, role: 'nom' }, { index: 3, role: 'prix' }];
   const plan = parseStructureResponse(reply({ sheets: [{ index: 0, use: true, headerRow: 1, columns: cols, nameColumns: [] }] }), SHEETS);
-  assert.deepEqual(plan.sheets[0].columns.map((c) => c.role), ['nom', '', '', '', '']);
+  assert.deepEqual(plan.sheets[0].columns.map((c) => c.role), ['nom', '', '', 'prix', '']);
 });
 
 test('parseStructureResponse : feuille utilisée sans colonne « nom » -> use false, et plus rien d\'utilisable -> null', () => {
   const noNom = { index: 0, use: true, headerRow: 1, columns: [{ index: 2, role: 'millesime' }], nameColumns: [] };
   assert.equal(parseStructureResponse(reply({ sheets: [noNom] }), SHEETS), null);
-  const mixed = parseStructureResponse(reply({ sheets: [noNom, { index: 1, use: true, headerRow: 0, columns: [{ index: 1, role: 'nom' }], nameColumns: [] }] }), SHEETS);
+  const mixed = parseStructureResponse(reply({ sheets: [noNom, { index: 1, use: true, headerRow: 0, columns: [{ index: 1, role: 'nom' }, { index: 0, role: 'custom' }], nameColumns: [] }] }), SHEETS);
   assert.deepEqual(mixed.sheets.map((s) => s.use), [false, true]);
 });
 
@@ -149,7 +149,7 @@ test('parseStructureResponse : nameColumns -> en-têtes réels des colonnes « c
 
 test('parseStructureResponse : JSON entouré de ``` accepté, grandes feuilles bornées à 256 colonnes', () => {
   const wide = { name: 'W', rows: [Array.from({ length: 400 }, (_, i) => `h${i}`)] };
-  const plan = parseStructureResponse(reply('```json\n' + JSON.stringify({ sheets: [{ index: 0, use: true, headerRow: 0, columns: [{ index: 0, role: 'nom' }], nameColumns: [] }] }) + '\n```'), [wide]);
+  const plan = parseStructureResponse(reply('```json\n' + JSON.stringify({ sheets: [{ index: 0, use: true, headerRow: 0, columns: [{ index: 0, role: 'nom' }, { index: 1, role: 'prix' }], nameColumns: [] }] }) + '\n```'), [wide]);
   assert.equal(plan.sheets[0].columns.length, 256);
 });
 
@@ -181,9 +181,56 @@ test('analyseStructure : réponse invalide avec schéma -> réessaie sans schém
   assert.equal(bodies[1].generationConfig.responseSchema, undefined);
 });
 
-test('scanErrorMessage : source « excel »', () => {
-  const msg = 'Je n\'ai pas pu lire la structure de votre fichier avec l\'IA : j\'utilise mes propres règles.';
-  assert.equal(scanErrorMessage(new ScanError('format'), 'excel'), msg);
+test('scanErrorMessage : source « excel », toujours la solution de repli, jamais « réessayez »', () => {
+  assert.equal(scanErrorMessage(new ScanError('format'), 'excel'), 'Je n\'ai pas pu lire la structure de votre fichier avec l\'IA : j\'utilise mes propres règles.');
   assert.equal(scanErrorMessage(new ScanError('format')), 'Étiquette illisible : saisissez les informations à la main.');
-  assert.match(scanErrorMessage(new ScanError('quota'), 'excel'), /Limite gratuite/);
+  for (const kind of ['nokey', 'key', 'quota', 'network', 'timeout', 'server', 'model', 'format', 'empty', 'autre']) {
+    const msg = scanErrorMessage(new ScanError(kind), 'excel');
+    assert.ok(msg.endsWith('j\'utilise mes propres règles.'), kind);
+    assert.doesNotMatch(msg, /réessayez|à la main/i, kind);
+  }
+  assert.match(scanErrorMessage(new ScanError('quota'), 'excel'), /limite gratuite/i);
+  assert.match(scanErrorMessage(new ScanError('key'), 'excel'), /Lecture automatique/);
+  assert.match(scanErrorMessage(new ScanError('network'), 'excel'), /joindre l'IA/);
+});
+
+test('parseStructureResponse : nombres écrits en texte acceptés, « use » en texte aussi', () => {
+  const s0 = goodAnswer.sheets[0];
+  const text = { index: '0', use: 'true', headerRow: '1', columns: s0.columns.map((c) => ({ ...c, index: String(c.index) })), nameColumns: ['1'] };
+  const plan = parseStructureResponse(reply({ sheets: [text] }), SHEETS);
+  assert.equal(plan.sheets[0].use, true);
+  assert.equal(plan.sheets[0].headerRow, 1);
+  assert.deepEqual(plan.sheets[0].columns.map((c) => c.role), ['nom', 'custom', 'millesime', 'prix', '']);
+  assert.deepEqual(plan.nomKeys, ['Cuvée']);
+  assert.equal(parseStructureResponse(reply({ sheets: [{ ...s0, use: 'false' }] }), SHEETS), null);
+  assert.equal(parseStructureResponse(reply({ sheets: [{ ...s0, headerRow: '1.5' }] }), SHEETS), null);
+  assert.equal(parseStructureResponse(reply({ sheets: [{ ...s0, headerRow: '-1' }] }), SHEETS), null);
+});
+
+test('parseStructureResponse : une feuille utilisée exige « nom » et une autre colonne reconnue', () => {
+  const onlyNom = { index: 0, use: true, headerRow: 1, columns: [{ index: 0, role: 'nom' }, { index: 4, role: '' }], nameColumns: [] };
+  assert.equal(parseStructureResponse(reply({ sheets: [onlyNom] }), SHEETS), null);
+  const withCustom = { ...onlyNom, columns: [{ index: 0, role: 'nom' }, { index: 1, role: 'custom' }] };
+  assert.equal(parseStructureResponse(reply({ sheets: [withCustom] }), SHEETS).sheets[0].use, true);
+});
+
+test('parseStructureResponse : une feuille d\'index 12 ou plus est refusée même si le fichier la contient', () => {
+  const sheets = Array.from({ length: 13 }, (_, i) => ({ name: `F${i}`, rows: [['Domaine', 'Prix'], ['a', '1']] }));
+  const mk = (index) => ({ index, use: true, headerRow: 0, columns: [{ index: 0, role: 'nom' }, { index: 1, role: 'prix' }], nameColumns: [] });
+  const plan = parseStructureResponse(reply({ sheets: [mk(12), mk(3)] }), sheets);
+  assert.equal(plan.sheets.length, 13);
+  assert.deepEqual(plan.sheets.map((s) => s.use).map((u, i) => (u ? i : -1)).filter((i) => i >= 0), [3]);
+  assert.equal(parseStructureResponse(reply({ sheets: [mk(12)] }), sheets), null);
+});
+
+test('analyseStructure : réseau, quota et réponse inexploitable font un seul appel', async () => {
+  const count = async (answer) => {
+    let calls = 0;
+    await analyseStructure({ sheets: SHEETS, apiKey: 'k', fetchFn: async () => { calls++; return answer(); } }).catch(() => {});
+    return calls;
+  };
+  assert.equal(await count(async () => resp(429, { error: { message: 'quota' } })), 1);
+  assert.equal(await count(async () => { throw new TypeError('offline'); }), 1);
+  assert.equal(await count(async () => resp(200, reply('pas du json'))), 1);
+  assert.equal(await count(async () => resp(200, reply({ sheets: [] }))), 1);
 });

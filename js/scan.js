@@ -48,7 +48,19 @@ export class ScanError extends Error {
   constructor(kind, detail = '') { super(`${kind}: ${detail}`); this.kind = kind; this.detail = detail; }
 }
 
+const EXCEL_FALLBACK = 'j\'utilise mes propres règles.';
+const EXCEL_MESSAGES = {
+  quota: `La limite gratuite de l'IA est atteinte : ${EXCEL_FALLBACK}`,
+  key: `Google a refusé la clé (menu, « Lecture automatique ») : ${EXCEL_FALLBACK}`,
+  nokey: `Je n'ai pas pu joindre l'IA : ${EXCEL_FALLBACK}`,
+  network: `Je n'ai pas pu joindre l'IA : ${EXCEL_FALLBACK}`,
+  timeout: `Je n'ai pas pu joindre l'IA : ${EXCEL_FALLBACK}`,
+  server: `Je n'ai pas pu joindre l'IA : ${EXCEL_FALLBACK}`,
+  model: `Je n'ai pas pu joindre l'IA : ${EXCEL_FALLBACK}`,
+};
+
 export function scanErrorMessage(err, source = 'photo') {
+  if (source === 'excel') return EXCEL_MESSAGES[err?.kind] ?? `Je n'ai pas pu lire la structure de votre fichier avec l'IA : ${EXCEL_FALLBACK}`;
   switch (err?.kind) {
     case 'nokey': return 'La lecture automatique n\'est pas activée (menu, « Lecture automatique »).';
     case 'key': return 'Clé refusée par Google. Vérifiez-la dans le menu, « Lecture automatique ».';
@@ -58,9 +70,7 @@ export function scanErrorMessage(err, source = 'photo') {
     case 'server': return 'Le service de Google ne répond pas pour le moment. Réessayez plus tard.';
     case 'empty': return 'Je n\'ai rien entendu : réessayez en parlant près du téléphone.';
     case 'model': return 'Le service de lecture a changé : mettez l\'application à jour (fermez-la complètement puis rouvrez-la avec du réseau).';
-    default:
-      if (source === 'excel') return 'Je n\'ai pas pu lire la structure de votre fichier avec l\'IA : j\'utilise mes propres règles.';
-      return source === 'voix' ? 'Je n\'ai pas compris : réessayez, ou écrivez dans le champ ci-dessous.' : 'Étiquette illisible : saisissez les informations à la main.';
+    default: return source === 'voix' ? 'Je n\'ai pas compris : réessayez, ou écrivez dans le champ ci-dessous.' : 'Étiquette illisible : saisissez les informations à la main.';
   }
 }
 
@@ -307,35 +317,40 @@ export function buildStructureRequest(sample, { withSchema = true } = {}) {
   return { contents: [{ parts: [{ text: structurePrompt() }, { text: JSON.stringify(sample) }] }], generationConfig };
 }
 
+const whole = (v) => (typeof v === 'string' && /^\d+$/.test(v.trim()) ? Number(v) : v);
 const isIndex = (v, count) => Number.isInteger(v) && v >= 0 && v < count;
+const isTrue = (v) => v === true || (typeof v === 'string' && v.trim().toLowerCase() === 'true');
 const planText = (v) => String(v ?? '').trim();
 const unusedSheet = (index) => ({ index, use: false, headerRow: 0, columns: [] });
 
 function rolesFromAnswer(columns) {
   const roles = new Map();
   for (const c of Array.isArray(columns) ? columns : []) {
-    if (!isIndex(c?.index, SAMPLE_COLUMNS) || roles.has(c.index)) continue;
-    roles.set(c.index, typeof c.role === 'string' && STRUCTURE_ROLES.includes(c.role) ? c.role : '');
+    const index = whole(c?.index);
+    if (!isIndex(index, SAMPLE_COLUMNS) || roles.has(index)) continue;
+    roles.set(index, typeof c.role === 'string' && STRUCTURE_ROLES.includes(c.role) ? c.role : '');
   }
   return roles;
 }
 
 function planSheet(real, answer, index) {
   const rows = Array.isArray(real?.rows) ? real.rows : [];
-  if (answer?.use !== true || !isIndex(answer.headerRow, Math.min(SAMPLE_ROWS, rows.length)) || !Array.isArray(rows[answer.headerRow])) return unusedSheet(index);
+  const headerRow = whole(answer?.headerRow);
+  if (!isTrue(answer?.use) || !isIndex(headerRow, Math.min(SAMPLE_ROWS, rows.length)) || !Array.isArray(rows[headerRow])) return unusedSheet(index);
   const roles = rolesFromAnswer(answer.columns), taken = new Set();
-  const columns = rows[answer.headerRow].slice(0, PLAN_COLUMNS).map((cell, i) => ({ index: i, header: planText(cell), role: roles.get(i) || '' })).filter((c) => c.header);
+  const columns = rows[headerRow].slice(0, PLAN_COLUMNS).map((cell, i) => ({ index: i, header: planText(cell), role: roles.get(i) || '' })).filter((c) => c.header);
   for (const c of columns) {
     if (!c.role || c.role === 'custom') continue;
     if (taken.has(c.role)) c.role = '';
     else taken.add(c.role);
   }
-  return taken.has('nom') ? { index, use: true, headerRow: answer.headerRow, columns } : unusedSheet(index);
+  const hasOther = columns.some((c) => c.role && c.role !== 'nom');
+  return taken.has('nom') && hasOther ? { index, use: true, headerRow, columns } : unusedSheet(index);
 }
 
 function nameHeaders(sheet, answer) {
   const custom = new Map(sheet.columns.filter((c) => c.role === 'custom').map((c) => [c.index, c.header]));
-  return (Array.isArray(answer.nameColumns) ? answer.nameColumns : []).filter((i) => custom.has(i)).map((i) => custom.get(i));
+  return (Array.isArray(answer.nameColumns) ? answer.nameColumns : []).map(whole).filter((i) => custom.has(i)).map((i) => custom.get(i));
 }
 
 export function parseStructureResponse(json, sheets) {
@@ -344,7 +359,10 @@ export function parseStructureResponse(json, sheets) {
   const real = Array.isArray(sheets) ? sheets : [];
   if (!Array.isArray(raw.sheets)) return null;
   const answers = new Map();
-  for (const a of raw.sheets) if (isIndex(a?.index, Math.min(SAMPLE_SHEETS, real.length)) && !answers.has(a.index)) answers.set(a.index, a);
+  for (const a of raw.sheets) {
+    const index = whole(a?.index);
+    if (isIndex(index, Math.min(SAMPLE_SHEETS, real.length)) && !answers.has(index)) answers.set(index, a);
+  }
   const planned = real.map((s, i) => (answers.has(i) ? planSheet(s, answers.get(i), i) : unusedSheet(i)));
   if (!planned.some((s) => s.use)) return null;
   const nomKeys = [];
