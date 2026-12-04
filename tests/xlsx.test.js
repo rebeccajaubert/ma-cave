@@ -4,7 +4,12 @@ import { inflateRawSync } from 'node:zlib';
 import { readSpreadsheet, readZip, parseCsv, decodeCsv, SheetFileError } from '../js/xlsx.js';
 import { makeXlsx, makeZip } from './helpers/makeXlsx.js';
 
-const inflate = async (data) => new Uint8Array(inflateRawSync(data));
+const inflate = async (data, size) => new Uint8Array(inflateRawSync(data, { maxOutputLength: Math.max(1, size + 1) }));
+const quick = async (label, run) => {
+  const t = performance.now();
+  await run();
+  assert.ok(performance.now() - t < 500, `${label} : ${Math.round(performance.now() - t)} ms`);
+};
 const read = (bytes, name = 'cave.xlsx') => readSpreadsheet(bytes, name, inflate);
 const sheetXml = (rows) => `<?xml version="1.0"?><worksheet xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main"><sheetData>${rows}</sheetData></worksheet>`;
 const failsWith = async (promise, kind) => {
@@ -150,9 +155,42 @@ test('entrée de zip annonçant 2 Go : « format » sans décompresser', async (
   assert.throws(() => readZip(bytes), (e) => e instanceof SheetFileError && e.kind === 'format');
 });
 
-test('entrée qui se décompresse en plus que sa taille annoncée : « format »', async () => {
+test('un inflate qui ignore la taille déclarée et rend plus est refusé : « format »', async () => {
   const bytes = makeXlsx(twoSheets, { deflate: true, declaredSizes: { 'xl/worksheets/sheet1.xml': 10 } });
-  await failsWith(read(bytes), 'format');
+  await failsWith(readSpreadsheet(bytes, 'cave.xlsx', async (d) => new Uint8Array(inflateRawSync(d))), 'format');
+});
+
+test('un inflate reçoit la taille déclarée et s\'arrête au-delà : bombe de 50 Mo annoncée à 10 octets refusée sans tout allouer', async () => {
+  const bomb = { name: 'Bombe', xml: sheetXml('<row r="1"><c r="A1"><v>1</v></c></row>') + ' '.repeat(50 * 1024 * 1024) };
+  const bytes = makeXlsx([bomb], { deflate: true, declaredSizes: { 'xl/worksheets/sheet1.xml': 10 } });
+  assert.ok(bytes.length < 200 * 1024);
+  const limits = [], outcomes = [];
+  const watched = async (d, size) => {
+    limits.push(size);
+    try { const out = await inflate(d, size); outcomes.push(out.length); return out; } catch (e) { outcomes.push(e.code); throw e; }
+  };
+  await failsWith(readSpreadsheet(bytes, 'cave.xlsx', watched), 'format');
+  assert.ok(limits.includes(10));
+  assert.ok(outcomes.includes('ERR_BUFFER_TOO_LARGE'));
+  assert.ok(outcomes.every((o) => typeof o !== 'number' || o <= 1024 * 1024));
+});
+
+test('feuille finissant par 50000 « <row » sans « > » : lue en temps linéaire', async () => {
+  const xml = sheetXml('<row r="1"><c r="A1"><v>1</v></c></row>').replace('</sheetData></worksheet>', '') + '<row '.repeat(50000);
+  await quick('<row', async () => assert.deepEqual((await read(makeXlsx([{ name: 'F', xml }], { deflate: true }))).sheets[0].rows, [['1']]));
+});
+
+test('case contenant 80000 « <v » sans « > » : lue en temps linéaire', async () => {
+  const xml = sheetXml(`<row r="1"><c r="A1"><v>1</v></c><c r="B1">${'<v '.repeat(80000)}</c></row>`);
+  await quick('<v', async () => assert.deepEqual((await read(makeXlsx([{ name: 'F', xml }], { deflate: true }))).sheets[0].rows, [['1']]));
+});
+
+test('chaînes partagées avec 80000 « <t » ou « <si » sans « > » : lues en temps linéaire', async () => {
+  const xml = sheetXml('<row r="1"><c r="A1" t="s"><v>0</v></c><c r="B1"><v>2</v></c></row>');
+  for (const junk of ['<si><t>ok</t>' + '<t '.repeat(80000) + '</si>', '<si><t>ok</t></si>' + '<si '.repeat(80000)]) {
+    const shared = `<?xml version="1.0"?><sst>${junk}</sst>`;
+    await quick(junk.slice(-4), async () => assert.deepEqual((await read(makeXlsx([{ name: 'F', xml }], { deflate: true, parts: { 'xl/sharedStrings.xml': shared } }))).sheets[0].rows, [['ok', '2']]));
+  }
 });
 
 test('feuille ne contenant que des blancs : « empty »', async () => {
