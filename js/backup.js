@@ -1,5 +1,5 @@
-import { isValidId, realRecordCount, totalBottles, copiesToDrop, esc, DAY_MS, memoryFromBackup, ficheFromBackup, catalogueFromBackup } from './lib.js';
-import { getCatalogue, replaceCatalogue } from './catalogue.js';
+import { isValidId, realRecordCount, totalBottles, copiesToDrop, esc, DAY_MS, memoryFromBackup, ficheFromBackup, catalogueToKeep } from './lib.js';
+import { catalogueBackupPart, catalogueCount, replaceCatalogue } from './catalogue.js';
 import { getFiche, saveFiche } from './fiche.js';
 import { getMemory, saveMemory } from './corrections.js';
 import { openCopies } from './db.js';
@@ -10,7 +10,7 @@ import { $, APP_VERSION, ask, toast } from './util.js';
 
 export async function exportData() {
 
-  const data = JSON.stringify({ app: 'ma-cave', version: 2, appVersion: APP_VERSION, date: new Date().toISOString(), config, bouteilles: [...records.values()], corrections: getMemory(), fiche: getFiche(), catalogue: getCatalogue() });
+  const data = JSON.stringify({ app: 'ma-cave', version: 2, appVersion: APP_VERSION, date: new Date().toISOString(), config, bouteilles: [...records.values()], corrections: getMemory(), fiche: getFiche(), ...catalogueBackupPart() });
   const name = `ma-cave-${new Date().toISOString().slice(0, 10)}.json`;
   const file = new File([data], name, { type: 'application/json' });
 
@@ -33,10 +33,14 @@ async function restoreData(d, what) {
   const current = [...records.values()], real = realRecordCount(current);
 
   const count = (l) => { const n = totalBottles(l.filter((b) => !b.demo && !b.vide)); return `${n} bouteille${n > 1 ? 's' : ''}${l.some((b) => b.demo) ? ', plus des exemples' : ''}`; };
-  const warn = real ? `Le contenu actuel de ce téléphone (${count(current)}) sera remplacé. Une copie de l'état actuel est gardée (menu, « Réglages », « Revenir en arrière »).`
-    : 'Le rangement et les fiches de ce téléphone seront remplacés.';
+  const incoming = catalogueToKeep(d.catalogue), keep = real || catalogueCount() > 0;
+  const wines = (n) => n ? `${n} vin${n > 1 ? 's' : ''}` : 'vide';
+  const replacesCatalogue = incoming && (incoming.length || catalogueCount());
+  const warn = [real ? `Le contenu actuel de ce téléphone (${count(current)}) sera remplacé.` : 'Le rangement et les fiches de ce téléphone seront remplacés.',
+    replacesCatalogue ? `Votre catalogue de vins (${wines(catalogueCount())}) sera remplacé par celui de ${what} (${wines(incoming.length)}).` : '',
+    keep ? 'Une copie de l\'état actuel est gardée (menu, « Réglages », « Revenir en arrière »).' : ''].filter(Boolean).join(' ');
   if (!await ask(`Revenir à ${what} : ${count(list)} ?\n\n${warn}`, 'Remplacer')) return;
-  if (real && !await takeCopy({ raison: 'restauration' }, config, current)) return toast('Impossible de copier l\'état actuel : rien n\'a été remplacé');
+  if (keep && !await takeCopy({ raison: 'restauration' }, config, current)) return toast('Impossible de copier l\'état actuel : rien n\'a été remplacé');
   const oldConfig = lsGet(CONFIG_KEY);
   if (d.config) {
     try { writeConfig(d.config); } catch { return toast('Impossible d\'enregistrer le réglage sur cet appareil : rien n\'a été restauré'); }
@@ -58,10 +62,9 @@ async function restoreData(d, what) {
     console.warn('Disposition de la fiche non restaurée (stockage bloqué)');
     await ask('Bouteilles restaurées, mais pas la disposition de la fiche (stockage plein ou bloqué). L\'application va se recharger.', 'OK', 'Fermer');
   }
-  const catalogue = catalogueFromBackup(d.catalogue);
-  if (catalogue && (catalogue.length || getCatalogue().length) && !await replaceCatalogue(catalogue)) {
-    console.warn('Catalogue d\'import non restauré (stockage bloqué)');
-    await ask('Bouteilles restaurées, mais pas le catalogue d\'import (stockage plein ou bloqué). L\'application va se recharger.', 'OK', 'Fermer');
+  if (replacesCatalogue && !await replaceCatalogue(incoming)) {
+    console.warn('Catalogue de vins non restauré (stockage bloqué)');
+    await ask('Vos bouteilles sont restaurées, mais pas votre catalogue de vins (stockage plein ou bloqué). L\'application va se recharger.', 'OK', 'Fermer');
   }
   location.reload();
 }
@@ -81,7 +84,7 @@ export async function takeCopy(info, cfg, list) {
   try { copies = await openCopies(); } catch (e) { console.error(e); return false; }
   const date = new Date().toISOString();
 
-  const write = () => copies.add({ app: 'ma-cave', version: 2, ...info, date, config: cfg, bouteilles: list, corrections: getMemory(), fiche: getFiche(), catalogue: getCatalogue() },
+  const write = () => copies.add({ app: 'ma-cave', version: 2, ...info, date, config: cfg, bouteilles: list, corrections: getMemory(), fiche: getFiche(), ...catalogueBackupPart() },
     { ...info, date, n: totalBottles(list.filter((b) => !b.demo && !b.vide)) }, (ids) => copiesToDrop(ids, KEEP_COPIES));
   try { await write(); } catch (e) {
     console.error(e);

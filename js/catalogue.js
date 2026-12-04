@@ -1,7 +1,10 @@
 import { openCatalogue } from './db.js';
-import { catalogueToKeep, mergeCatalogue, searchCatalogue } from './lib.js';
+import { catalogueToKeep, mergeCatalogue, searchCatalogue, warmCatalogueIndex } from './lib.js';
+
+const LOAD_TIMEOUT_MS = 3000;
 
 let list = Object.freeze([]);
+let loaded = false;
 let opening = null;
 let queue = Promise.resolve();
 
@@ -11,24 +14,43 @@ function store() {
 }
 
 function setList(next) {
-  list = Object.freeze(next);
-  searchCatalogue(list, 'ab', 1);
+  list = Object.freeze(next.map((e) => Object.freeze(e)));
+  const current = list;
+  (globalThis.requestIdleCallback || ((f) => setTimeout(f, 0)))(() => warmCatalogueIndex(current));
 }
 
 function inTurn(task, failed) {
-  const run = queue.then(task).catch((e) => { console.error(e); return failed; });
+  const run = queue.then(() => (loaded ? task() : failed)).catch((e) => { console.error(e); opening = null; return failed; });
   queue = run;
   return run;
 }
 
 export async function loadCatalogue() {
-  await inTurn(async () => {
-    setList(catalogueToKeep(await (await store()).getAll()) || []);
-  }, null);
+  let timer;
+  const timeout = new Promise((res) => { timer = setTimeout(() => res(null), LOAD_TIMEOUT_MS); });
+  try {
+    const read = (async () => catalogueToKeep(await (await store()).getAll()))();
+    const entries = await Promise.race([read, timeout]);
+    if (entries) { setList(entries); loaded = true; }
+    else console.error(new Error('Catalogue : chargement trop long'));
+  } catch (e) {
+    console.error(e);
+    opening = null;
+  } finally {
+    clearTimeout(timer);
+  }
+}
+
+export function catalogueLoaded() {
+  return loaded;
 }
 
 export function getCatalogue() {
   return list;
+}
+
+export function catalogueBackupPart() {
+  return loaded ? { catalogue: list } : {};
 }
 
 export function catalogueCount() {

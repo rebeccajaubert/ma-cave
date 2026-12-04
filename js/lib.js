@@ -1467,6 +1467,10 @@ export function searchCatalogue(list, text, limit = 8) {
   return found.slice(0, limit).map((x) => x.e);
 }
 
+export function warmCatalogueIndex(list) {
+  searchCatalogue(list, 'ab', 1);
+}
+
 export function mergeCatalogue(current, added, max = CATALOGUE_MAX) {
   const list = [...current];
   const ids = new Set(list.map((e) => e.id));

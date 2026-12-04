@@ -2,7 +2,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import {
   guessPlan, applyPlan, colorFromText, dedupeWines, layoutForPlan, wineToRecord, catalogueId,
-  searchCatalogue, mergeCatalogue, catalogueFromBackup, catalogueToKeep, normalizeFiche, addCustomField, DEFAULT_FICHE,
+  searchCatalogue, mergeCatalogue, catalogueFromBackup, catalogueToKeep, warmCatalogueIndex, normalizeFiche, addCustomField, DEFAULT_FICHE,
   displayName,
 } from '../js/lib.js';
 
@@ -435,4 +435,12 @@ test('catalogueToKeep : nettoie, enlève les doublons et plafonne', () => {
   assert.equal('pirate' in out[1], false);
   const many = Array.from({ length: 5100 }, (_, i) => ({ id: `v${i}`, nom: `Vin ${i}` }));
   assert.equal(catalogueToKeep(many).length, 5000);
+});
+
+test('warmCatalogueIndex : ne change rien aux résultats et tolère une liste abîmée', () => {
+  const list = Object.freeze([Object.freeze({ id: 'a', nom: 'Château Margaux', champs: {} }), Object.freeze({ id: 'b', nom: 'Pétrus', champs: {} })]);
+  const before = searchCatalogue(list, 'mar', 5).map((e) => e.id);
+  assert.doesNotThrow(() => warmCatalogueIndex(list));
+  assert.deepEqual(searchCatalogue(list, 'mar', 5).map((e) => e.id), before);
+  for (const raw of [null, undefined, {}, 'x']) assert.doesNotThrow(() => warmCatalogueIndex(raw));
 });

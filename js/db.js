@@ -34,7 +34,7 @@ export async function openCatalogue() {
     if (!('indexedDB' in globalThis)) return rej(new Error('IndexedDB indisponible'));
     const r = indexedDB.open('cave-catalogue', 1);
     r.onupgradeneeded = () => r.result.createObjectStore('vins', { keyPath: 'id' });
-    r.onsuccess = () => res(r.result);
+    r.onsuccess = () => { r.result.onversionchange = () => r.result.close(); res(r.result); };
     r.onerror = () => rej(r.error);
   });
 
