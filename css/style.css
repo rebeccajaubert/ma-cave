@@ -222,3 +222,18 @@ body.laying #updateBar { display: none; }
 
 .corr-item .n { white-space: normal; overflow-wrap: anywhere; }
 .corr-item .btn { flex: 0 0 auto; }
+
+.fed-row { padding: 10px 12px 12px; border-bottom: 1px solid var(--line); }
+.fed-row:last-child { border-bottom: 0; }
+.fed-row.off { background: var(--soft); }
+.fed-row.off .fed-label { color: var(--muted); }
+.fed-label { display: block; width: 100%; min-height: 48px; padding: 10px 12px; border-radius: 12px; border: 1.5px solid var(--line); background: #fff; font-weight: 600; outline: 0; -webkit-appearance: none; appearance: none; }
+.fed-label:focus { border-color: var(--blue); }
+.fed-fixed { margin: 6px 2px 0; color: var(--muted); font-size: 15px; }
+.fed-tools { display: flex; gap: 6px; margin-top: 8px; }
+.fed-tools .btn { flex: 0 0 auto; min-height: 48px; min-width: 48px; padding: 8px 10px; }
+.fed-tools .btn[data-act="fiche-eye"] { flex: 1 1 auto; }
+.fed-tools .btn:disabled { opacity: .35; }
+.fed-check { display: flex; align-items: center; gap: 10px; min-height: 44px; margin-top: 6px; font-size: 16px; color: var(--text); }
+.fed-check input { width: 24px; height: 24px; margin: 0; }
+.fed-add label { color: var(--text); }

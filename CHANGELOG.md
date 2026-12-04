@@ -3,6 +3,19 @@
 Format inspiré de [Keep a Changelog](https://keepachangelog.com/fr/1.1.0/), versionnement [sémantique](https://semver.org/lang/fr/) :
 `MAJEUR.MINEUR.CORRECTIF`. Le numéro de version est défini dans `version.js` (voir README, « Publier une version »).
 
+## [Non publié]
+
+### Ajouté
+- **Ma fiche** (menu → *Réglages* → *Ma fiche*) : chacun choisit sa fiche. On peut **cacher** ou **afficher** un champ, le **renommer**, changer l'**ordre** (▲ ▼), **ajouter ses propres champs** (par exemple « Cuvée », 12 au plus), choisir les champs qui **s'ajoutent au nom affiché** (« Pommard – Les Charmots ») et **revenir à la fiche d'origine** (les champs ajoutés sont alors cachés, pas effacés : on peut les réafficher). Deux champs ne peuvent pas porter le même nom. Nom et Couleur restent toujours là.
+- Un champ caché ou retiré **garde ses valeurs** : elles restent dans les fiches et dans les sauvegardes, et un champ caché les montre de nouveau dès qu'il est réaffiché.
+- La **photo** et la **voix** suivent la fiche : elles ne remplissent que les champs affichés et lisent les champs ajoutés par leur nom.
+- Les **sauvegardes** contiennent aussi la disposition de la fiche ; une ancienne sauvegarde se restaure toujours, sans toucher à la disposition de l'appareil.
+
+### Modifié
+- Dans la fiche d'une bouteille, la ligne **« À boire »** vient maintenant juste après **« Millésime »**.
+- La **recherche** trouve aussi l'année « À boire », le prix, la note et les champs ajoutés.
+- Le formulaire de la fiche présente maintenant **un champ par ligne** : il est plus long à faire défiler sur un téléphone.
+
 ## [1.1.3] - 2026-12-03
 
 ### Modifié

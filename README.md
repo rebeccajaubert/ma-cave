@@ -10,7 +10,8 @@ Application web installable (PWA) : pas d'App Store, pas de compte, gratuite. Le
 
 - **Vue d'ensemble** de la cave façon plan d'architecte, puis **casiers de face** (boutons en bas, un par casier ; à partir de 5 casiers, « Casiers ▴ » ouvre leur liste).
 - **Cave sur mesure** : largeur, longueur et hauteur sous la voûte ; casiers ajoutés, retirés, nommés, déplacés et tournés sur la maquette (voir « Rangement »).
-- **Fiche de bouteille** : nom, couleur, millésime, appellation, région, cépage, prix, note, « à boire jusqu'en », commentaire, photo de l'étiquette.
+- **Fiche de bouteille** : nom, couleur, millésime, « à boire jusqu'en », appellation, région, cépage, prix, note, commentaire, photo de l'étiquette.
+- **Ma fiche** (menu → *Réglages* → *Ma fiche*) : chacun choisit sa fiche : cacher, renommer (deux champs ne peuvent pas avoir le même nom), changer l'ordre des champs, ajouter ses propres champs (« Cuvée »…), choisir ceux qui s'ajoutent au nom affiché (« Pommard – Les Charmots »), revenir à la fiche d'origine. Rien de ce qui est écrit dans les fiches n'est effacé (voir « Ma fiche »).
 - **Quatre types de rangement**, réglables casier par casier : cases maçonnées, casiers métalliques, alvéoles, caisses (voir « Rangement »).
 - **Cases maçonnées en pile** : toucher une case la montre en grand avec son contenu (« 6 × Château Margaux 2015 »). Chaque bouteille a sa fiche et sa place : la pile part du coin en bas à droite, une bouteille ajoutée va en haut, une bouteille retirée fait descendre celles du dessus. **« Déplacer cette case »** emmène tout son contenu, dans le même ordre, vers une autre case : directement si elle est vide, sinon au choix « Empiler » (par-dessus, s'il y a la place) ou « Échanger les deux cases » ; « Annuler » remet tout comme avant.
 - **Séparations réglables** : menu → *Rangement de la cave* → *Ajuster les séparations* ; on touche une séparation (verticale ou étagère) et on la fait glisser. Une séparation s'arrête d'elle-même avant qu'une case n'ait plus assez de places pour ses bouteilles.
@@ -18,7 +19,7 @@ Application web installable (PWA) : pas d'App Store, pas de compte, gratuite. Le
 - **Vider** une case (depuis sa fiche), une colonne, une rangée ou tout un casier (menu → *Rangement de la cave* → *Gérer*), avec **Annuler** pendant 10 secondes.
 - **À boire bientôt**, **filtre par couleur**, **mode d'emploi** au premier lancement.
 - **Menu** (☰) simple, bleu nuit et or : *Ma cave* (Mes bouteilles, À boire bientôt, Rangement de la cave), *Mes données* (Sauvegarder, Réglages, Mode d'emploi). Ce qui sert rarement est dans **Réglages** : lecture automatique, restaurer une sauvegarde, revenir en arrière, installer sur l'iPhone, mettre à jour.
-- **Recherche** par nom, année, appellation, région… ; les résultats s'entourent d'un anneau orange dans la cave ; en touchant un résultat, seules les bouteilles de ce vin restent entourées.
+- **Recherche** par nom, année, « à boire jusqu'en », appellation, région, prix, note, champs ajoutés… (les champs affichés de la fiche) ; les résultats s'entourent d'un anneau orange dans la cave ; en touchant un résultat, seules les bouteilles de ce vin restent entourées.
 - **Suggestions de saisie** à partir des fiches existantes.
 - **Lecture automatique** (optionnelle, voir ci-dessous) : par **photo** de l'étiquette, ou **à la voix** (« 🎤 Parler » : on décrit la bouteille naturellement, l'IA range chaque information dans la bonne case ; texte compris modifiable, dictée du clavier en secours). On vérifie toujours avant d'enregistrer.
 - **Correction des noms** : après la lecture par Gemini (photo ou voix), nom, appellation, région et cépage sont corrigés dans la fiche avant la vérification, d'après les corrections déjà faites à la main, les bouteilles de la cave, puis un dictionnaire de départ. Correction sûre : appliquée, le champ clignote, une ligne « Corrigé (j'avais compris « … ») » propose d'autres écritures et « Remettre ». Doute : ce qui a été compris reste, avec « Vouliez-vous dire ? » et « Non, garder ». Un champ tapé à la main n'est jamais touché. Voir « Correction des noms ».
@@ -62,6 +63,17 @@ Par choix esthétique, toutes les bouteilles sont montrées **culot vers l'allé
 
 Réglage par défaut (cave de Verdelot) : couloir de gauche en cases maçonnées (6 colonnes × 5 rangées), couloir de droite en casiers métalliques (36 colonnes × 15 rangées). Une fiche reste attachée à son numéro de colonne et de rangée : changer le type de rangement d'un casier qui contient des fiches peut les mélanger, l'app le signale avant d'appliquer.
 
+## Ma fiche
+
+Menu → *Réglages* → **Ma fiche**. La disposition est gardée dans le `localStorage` de l'appareil (clé `cave-fiche`) ; la logique pure est dans `js/lib.js` (section « fiche » : `normalizeFiche`, `addCustomField`, `displayName`, `ficheRows`, `searchText`…), la disposition en cours dans `js/fiche.js` et l'écran dans `js/ficheditor.js`.
+
+- **Nom** et **Couleur** sont toujours là et affichés (on peut renommer « Nom / Domaine / Château »). Les autres champs peuvent être cachés, renommés et déplacés (▲ ▼).
+- **Champs ajoutés** : du texte, 12 au plus, nom de 40 caractères au plus. Leur valeur est rangée dans la fiche sous `champs` (`{ "x1": "Les Charmots" }`) ; la clé d'un champ retiré n'est jamais réutilisée.
+- **Dans le nom** : les champs cochés s'ajoutent au nom affiché (liste, recherche, case), séparés par « – ». Un vin déjà connu ne recopie pas ces champs-là dans une nouvelle fiche. Deux bouteilles d'une même case qui ne diffèrent que par ces champs restent sur deux lignes.
+- **Rien n'est effacé** : un champ caché ou retiré garde ses valeurs dans les fiches et dans les sauvegardes ; enregistrer une fiche ne les touche pas. « Revenir à la fiche d'origine » remet les champs de départ avec leur nom, leur ordre et affichés, vide le choix « Dans le nom », et cache les champs ajoutés sans les effacer (ils gardent leur nom et leurs valeurs, et peuvent être réaffichés).
+- **À boire bientôt** n'est proposé que si « À boire jusqu'en » est affiché. La photo et la voix ne remplissent que les champs affichés, et lisent les champs ajoutés par leur nom.
+- Une disposition illisible (`cave-fiche` abîmé) redonne la fiche d'origine.
+
 ## Lecture automatique : photo et voix (optionnelle)
 
 La photo de l'étiquette, ou l'enregistrement de ce qui est dit (« 🎤 Parler »), est envoyé à l'API **Gemini** de Google pour remplir la fiche. Il faut une clé gratuite :
@@ -104,6 +116,7 @@ Le script affiche ce que chaque source apporte. Relire un échantillon des liste
 ## Données et confidentialité
 
 - Les fiches sont dans **IndexedDB** (navigateur de l'appareil). Supprimer l'icône ou effacer les données du site les efface : faire une **sauvegarde** (menu → *Sauvegarder mes données*) de temps en temps ; l'app le rappelle si la dernière date de plus d'un mois (au plus une fois par semaine).
+- Le fichier de sauvegarde (JSON) contient le rangement (`config`), les fiches (`bouteilles`, avec leurs `champs` ajoutés), la mémoire des corrections (`corrections`) et la disposition de la fiche (`fiche`). Une ancienne sauvegarde sans `fiche` se restaure en laissant la disposition de l'appareil telle quelle ; une `fiche` illisible est ignorée.
 - Une mise à jour ne touche pas aux fiches. **À savoir** : une sauvegarde faite avec des casiers ajoutés (`C5`…) et restaurée dans une version d'avant l'éditeur de cave perdrait les bouteilles de ces casiers (l'ancienne version ne connaît que `G`, `IG`, `ID`, `D`).
 - Au premier lancement d'une nouvelle version, l'app copie d'abord fiches et rangement dans une base à part (`cave-a-vin-copies`, les 4 plus récentes) ; si la copie échoue, elle ne transforme pas les fiches. Restaurer (fichier ou copie) copie aussi l'état actuel avant de le remplacer.
 - Au démarrage, l'app demande à l'iPhone de ne pas vider son stockage pour faire de la place (`navigator.storage.persist()`) ; la réponse est affichée dans *Réglages* (et dans le menu si elle est « non »).
@@ -131,8 +144,8 @@ Ajouter `?debug` à l'adresse expose `window.__cave` pour les tests dans le navi
 | Fichier | Rôle |
 |---|---|
 | `index.html`, `css/style.css` | Page, interface (conçue pour un public peu à l'aise avec le numérique : gros boutons, textes clairs) |
-| `js/` | Le code de l'application, en modules (carte complète en tête de `js/util.js`) : `app.js` (démarrage), `util.js` (outils, dialogues), `data.js` (réglage, fiches), `scene.js` (scène 3D), `touch.js` (gestes), `cases.js` (piles des cases), `sheet.js` (fiche du bas, formulaire), `autofill.js` (photo et voix), `corrections.js` (correction des noms), `search.js` (recherche), `menu.js` (menu, réglages, aides), `layout.js` (« Changer la disposition » : entrée, dimensions, casiers), `undo.js` (« Annuler »), `updates.js` (mises à jour), `backup.js` (sauvegardes), `demo.js` (exemples) |
-| `js/lib.js` | Fonctions pures (échappement HTML, identifiants, réglage et sa conversion, géométrie de la cave et limites, déplacer / tourner / place libre, quantités, suggestions ; pile des cases maçonnées, places en quinconce, séparations ; copies de sécurité et rappel de sauvegarde) |
+| `js/` | Le code de l'application, en modules : `app.js` (démarrage), `util.js` (outils, dialogues), `data.js` (réglage, fiches), `scene.js` (scène 3D), `touch.js` (gestes), `cases.js` (piles des cases), `sheet.js` (fiche du bas, formulaire), `fiche.js` (disposition de la fiche en cours, nom affiché), `ficheditor.js` (écran « Ma fiche »), `autofill.js` (photo et voix), `corrections.js` (correction des noms), `search.js` (recherche), `menu.js` (menu, réglages, aides), `layout.js` (« Changer la disposition » : entrée, dimensions, casiers), `undo.js` (« Annuler »), `updates.js` (mises à jour), `backup.js` (sauvegardes), `demo.js` (exemples) |
+| `js/lib.js` | Fonctions pures (échappement HTML, identifiants, réglage et sa conversion, géométrie de la cave et limites, déplacer / tourner / place libre, quantités, suggestions ; disposition de la fiche (champs, nom affiché, recherche) ; pile des cases maçonnées, places en quinconce, séparations ; copies de sécurité et rappel de sauvegarde) |
 | `js/db.js` | Stockage local IndexedDB (fiches, et copies de sécurité dans une base à part) |
 | `js/corrections.js` | Correction des noms : lignes sous les champs de la fiche, mémoire des corrections (`localStorage`) |
 | `js/vocab.js` | Dictionnaire de départ (généré par `scripts/build-vocab.mjs`, voir « Dictionnaire de départ ») |
@@ -141,7 +154,7 @@ Ajouter `?debug` à l'adresse expose `window.__cave` pour les tests dans le navi
 | `version.js` | Numéro de version, source unique |
 | `sw.js`, `manifest.webmanifest`, `icons/` | Mode hors-ligne et installation iPhone |
 | `vendor/` | Three.js (copie locale, licence MIT) |
-| `tests/` | Tests `node --test` : la logique pure (`tests/*.test.js`, `npm test`, dont `correction.test.js` et `vocab.test.js` pour la correction des noms) et, dans `tests/e2e/`, des scénarios dans Chrome sans écran (`npm run test:e2e`) : démarrage depuis un réglage v4, casiers tournés, éditeur de disposition, ajout / retrait de casier, sauvegarde et restauration. Ils pilotent Chrome par le protocole DevTools, sans dépendance. |
+| `tests/` | Tests `node --test` : la logique pure (`tests/*.test.js`, `npm test`, dont `correction.test.js` et `vocab.test.js` pour la correction des noms) et, dans `tests/e2e/`, des scénarios dans Chrome sans écran (`npm run test:e2e`) : démarrage depuis un réglage v4, casiers tournés, éditeur de disposition, ajout / retrait de casier, sauvegarde et restauration, fiche modulable (`fiche.e2e.js` : champs ajoutés, champs cachés, écran « Ma fiche », sauvegardes). Ils pilotent Chrome par le protocole DevTools, sans dépendance. |
 | `.github/workflows/tests.yml` | Tests automatiques sur GitHub (`npm test` et `npm run test:e2e` à chaque envoi et demande de fusion) |
 | `.github/workflows/deploy.yml` | Mise en ligne d'une version à la création de sa Release (ou d'une version précédente, à la main) |
 | `.claude/` | Agent de relecture de code et automatisations (voir plus bas) |
