@@ -154,10 +154,10 @@ Le site est servi par **GitHub Pages** depuis la branche `main` (racine du dép�
 
 ### Travailler sur une branche
 
-`main` est ce qui est en ligne : on n'y travaille jamais directement. Chaque chantier a sa branche, de préférence dans son propre dossier (plusieurs chantiers peuvent avancer en même temps sans se gêner) :
+`main` est ce qui est en ligne : on n'y travaille jamais directement. Chaque chantier a sa branche, dans le seul dossier `app_cave` (pas de copie du dossier ni de worktree) :
 
 ```bash
-git worktree add ../app_cave-menu -b chantier/menu main
+git switch -c chantier/menu main
 ```
 
 Les **tests automatiques** (GitHub Actions, `.github/workflows/tests.yml`) lancent `npm test` à chaque envoi d'une branche et sur chaque demande de fusion.
