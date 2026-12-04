@@ -1,5 +1,6 @@
 import { openStore } from './db.js';
 import { lastLaunchedVersion, needsSnapshot, realRecordCount, DAY_MS, shouldResetDemoToVerdelot, DEFAULT_CONFIG, needsLegacyConfig, LEGACY_CONFIG, backupReminderDue, isNewerVersion, readStoredConfig } from './lib.js';
+import { loadCatalogue } from './catalogue.js';
 import { BACKUP_KEY, REMINDER_KEY, VERSION_KEY, copiesInfo, exportData, loadCopiesInfo, lsGet, lsSet, setStorageProtected, takeCopy } from './backup.js';
 import { DEV, UNDO_CONFIG_KEY, config, deleteRecord, persist, records, saveRecord, setStore, store, writeConfig } from './data.js';
 import { clearDemo, seedDemo, upgradeCases } from './demo.js';
@@ -18,6 +19,7 @@ if (new URLSearchParams(location.search).has('debug')) window.__cave = { tapSlot
     setStore(await openStore());
     for (const b of await store.getAll()) if (!b.vide) records.set(b.id, b);
   } catch (e) { console.error(e); toast('Stockage indisponible : les fiches ne seront pas enregistrées'); }
+  await loadCatalogue();
   let hasStoredConfig = true, storedConfig = null;
   try {
 

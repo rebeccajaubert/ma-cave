@@ -1416,6 +1416,11 @@ export function catalogueId(entry) {
   return [entry?.nom, entry?.millesime, entry?.appellation, entry?.couleur].map(flat).concat(champs).join('|');
 }
 
+export function catalogueToKeep(raw) {
+  const clean = catalogueFromBackup(raw);
+  return clean && mergeCatalogue([], clean).list;
+}
+
 export function wineToRecord(wine, keys, importId, now) {
   const rec = { id: '', ...emptyWine() };
   for (const k of STANDARD_ROLES) rec[k] = cellText(wine?.[k]);

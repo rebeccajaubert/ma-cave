@@ -1,4 +1,5 @@
-import { isValidId, realRecordCount, totalBottles, copiesToDrop, esc, DAY_MS, memoryFromBackup, ficheFromBackup } from './lib.js';
+import { isValidId, realRecordCount, totalBottles, copiesToDrop, esc, DAY_MS, memoryFromBackup, ficheFromBackup, catalogueFromBackup } from './lib.js';
+import { getCatalogue, replaceCatalogue } from './catalogue.js';
 import { getFiche, saveFiche } from './fiche.js';
 import { getMemory, saveMemory } from './corrections.js';
 import { openCopies } from './db.js';
@@ -9,7 +10,7 @@ import { $, APP_VERSION, ask, toast } from './util.js';
 
 export async function exportData() {
 
-  const data = JSON.stringify({ app: 'ma-cave', version: 2, appVersion: APP_VERSION, date: new Date().toISOString(), config, bouteilles: [...records.values()], corrections: getMemory(), fiche: getFiche() });
+  const data = JSON.stringify({ app: 'ma-cave', version: 2, appVersion: APP_VERSION, date: new Date().toISOString(), config, bouteilles: [...records.values()], corrections: getMemory(), fiche: getFiche(), catalogue: getCatalogue() });
   const name = `ma-cave-${new Date().toISOString().slice(0, 10)}.json`;
   const file = new File([data], name, { type: 'application/json' });
 
@@ -57,6 +58,11 @@ async function restoreData(d, what) {
     console.warn('Disposition de la fiche non restaurée (stockage bloqué)');
     await ask('Bouteilles restaurées, mais pas la disposition de la fiche (stockage plein ou bloqué). L\'application va se recharger.', 'OK', 'Fermer');
   }
+  const catalogue = catalogueFromBackup(d.catalogue);
+  if (catalogue && (catalogue.length || getCatalogue().length) && !await replaceCatalogue(catalogue)) {
+    console.warn('Catalogue d\'import non restauré (stockage bloqué)');
+    await ask('Bouteilles restaurées, mais pas le catalogue d\'import (stockage plein ou bloqué). L\'application va se recharger.', 'OK', 'Fermer');
+  }
   location.reload();
 }
 
@@ -75,7 +81,7 @@ export async function takeCopy(info, cfg, list) {
   try { copies = await openCopies(); } catch (e) { console.error(e); return false; }
   const date = new Date().toISOString();
 
-  const write = () => copies.add({ app: 'ma-cave', version: 2, ...info, date, config: cfg, bouteilles: list, corrections: getMemory(), fiche: getFiche() },
+  const write = () => copies.add({ app: 'ma-cave', version: 2, ...info, date, config: cfg, bouteilles: list, corrections: getMemory(), fiche: getFiche(), catalogue: getCatalogue() },
     { ...info, date, n: totalBottles(list.filter((b) => !b.demo && !b.vide)) }, (ids) => copiesToDrop(ids, KEEP_COPIES));
   try { await write(); } catch (e) {
     console.error(e);

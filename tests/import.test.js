@@ -2,7 +2,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import {
   guessPlan, applyPlan, colorFromText, dedupeWines, layoutForPlan, wineToRecord, catalogueId,
-  searchCatalogue, mergeCatalogue, catalogueFromBackup, normalizeFiche, addCustomField, DEFAULT_FICHE,
+  searchCatalogue, mergeCatalogue, catalogueFromBackup, catalogueToKeep, normalizeFiche, addCustomField, DEFAULT_FICHE,
   displayName,
 } from '../js/lib.js';
 
@@ -424,4 +424,15 @@ test('layoutForPlan : ne remplace pas le libellé choisi par « Nom »', () => {
   assert.equal(layoutForPlan(renamed, plan('PRODUCTEUR')).fiche.fields[0].label, 'Producteur');
   assert.equal(layoutForPlan(renamed, plan('Domaine')).fiche.fields[0].label, 'Domaine');
   assert.equal(layoutForPlan(DEFAULT_FICHE, plan('nom')).fiche.fields[0].label, 'Nom / Domaine / Château');
+});
+
+test('catalogueToKeep : nettoie, enlève les doublons et plafonne', () => {
+  for (const raw of [null, undefined, {}, 'x']) assert.equal(catalogueToKeep(raw), null);
+  assert.deepEqual(catalogueToKeep([]), []);
+  const out = catalogueToKeep([{ id: 'a', nom: 'A' }, { id: 'a', nom: 'A bis' }, { nom: 'Sans id' }, { id: 'b', nom: 'B', pirate: 1 }]);
+  assert.deepEqual(out.map((e) => e.id), ['a', 'b']);
+  assert.equal(out[0].nom, 'A');
+  assert.equal('pirate' in out[1], false);
+  const many = Array.from({ length: 5100 }, (_, i) => ({ id: `v${i}`, nom: `Vin ${i}` }));
+  assert.equal(catalogueToKeep(many).length, 5000);
 });
