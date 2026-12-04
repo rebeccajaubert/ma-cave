@@ -170,7 +170,7 @@ test('dedupeWines : deux cuvées ou deux millésimes restent distincts', () => {
     wine({ nom: 'Domaine des Tilleuls', millesime: '2019', appellation: 'Chablis', champs: { Parcellaire: 'Clos Saint-Jacques' } }),
     wine({ nom: 'Domaine des Tilleuls', millesime: '2019', appellation: 'Pommard', champs: { Parcellaire: 'Clos Saint-Jacques' } }),
   ], ['Parcellaire']);
-  assert.equal(out.length, 4);
+  assert.equal(out.length, 5);
 });
 
 test('dedupeWines : l\'inventaire et les achats donnent les vins sans doublon', () => {
@@ -297,4 +297,131 @@ test('catalogueFromBackup : refuse les données abîmées', () => {
   assert.equal(out[1].prix, '');
   assert.equal(out[1].ajout, 0);
   assert.equal(Object.getPrototypeOf(catalogueFromBackup([{ id: 'c', nom: 'C', champs: JSON.parse('{"__proto__":{"x":1}}') }])[0].champs), Object.prototype);
+});
+
+const rolesOf = (header) => {
+  const s = guessPlan([{ name: 'a', rows: [header] }]).sheets[0];
+  return Object.fromEntries(s.columns.map((c) => [c.header, c.role]));
+};
+
+test('guessPlan : chaque rôle va à la meilleure colonne', () => {
+  const a = rolesOf(['Nom du fournisseur', 'Domaine', 'Millésime', 'Couleur']);
+  assert.equal(a.Domaine, 'nom');
+  assert.equal(a['Nom du fournisseur'], 'custom');
+  assert.equal(rolesOf(['Type de contenant', 'Domaine', 'Couleur'])['Type de contenant'], '');
+  assert.equal(rolesOf(['Type de contenant', 'Domaine', 'Couleur']).Couleur, 'couleur');
+  const b = rolesOf(['Année d\'achat', 'Domaine', 'Millésime']);
+  assert.equal(b.Millésime, 'millesime');
+  assert.equal(b['Année d\'achat'], '');
+  const c = rolesOf(['Domaine', 'Prix total', 'Prix unitaire']);
+  assert.equal(c['Prix unitaire'], 'prix');
+  assert.equal(c['Prix total'], '');
+  const d = rolesOf(['Domaine', 'Prix unitaire', 'Prix total']);
+  assert.equal(d['Prix unitaire'], 'prix');
+  assert.equal(d['Prix total'], '');
+  const e = rolesOf(['Domaine', 'Stock 31/12/2025', 'PU HT', 'Quantité sortie', 'À boire jusqu\'en']);
+  assert.deepEqual(e, { Domaine: 'nom', 'Stock 31/12/2025': '', 'PU HT': 'prix', 'Quantité sortie': '', 'À boire jusqu\'en': 'apogee' });
+});
+
+test('guessPlan : la ligne d\'en-tête est celle qui reconnaît le plus de champs', () => {
+  const a = guessPlan([{ name: 'a', rows: [
+    ['Domaine Dupont – inventaire', '', 'Janvier 2026', 'Page 1'],
+    [],
+    ['Référence', 'Domaine', 'Couleur', 'Millésime', 'Appellation'],
+    ['R1', 'Domaine Dupont', 'Rouge', '2019', 'Morgon'],
+  ] }]);
+  assert.equal(a.sheets[0].headerRow, 2);
+  const b = guessPlan([{ name: 'a', rows: [
+    ['Inventaire', 'Stock au 31/12/2025', 'Cave principale'],
+    ['Domaine', 'Couleur', 'Millésime'],
+  ] }]);
+  assert.equal(b.sheets[0].headerRow, 1);
+  const c = guessPlan([{ name: 'a', rows: [['Domaine', 'Couleur', 'Millésime'], ['Domaine', 'Couleur', 'Millésime']] }]);
+  assert.equal(c.sheets[0].headerRow, 0);
+});
+
+test('guessPlan : nomKeys ignore les feuilles non utilisées', () => {
+  const plan = guessPlan([
+    { name: 'a', rows: [['Domaine', 'Millésime', 'Format']] },
+    { name: 'b', rows: [['Cuvée', 'Facture', 'Écart', 'Date de sortie']] },
+  ]);
+  assert.equal(plan.sheets[1].use, false);
+  assert.deepEqual(plan.nomKeys, []);
+});
+
+test('dedupeWines : la couleur fait partie de l\'identité', () => {
+  const out = dedupeWines([
+    wine({ nom: 'Domaine X', millesime: '2019', appellation: 'Sancerre', couleur: 'blanc' }),
+    wine({ nom: 'Domaine X', millesime: '2019', appellation: 'Sancerre', couleur: 'rouge' }),
+  ]);
+  assert.equal(out.length, 2);
+});
+
+const setOf = (list) => list.map((w) => `${w.appellation}/${w.couleur}`).sort();
+
+test('dedupeWines : un vin incomplet ne rejoint qu\'un seul candidat, quel que soit l\'ordre', () => {
+  const blank = wine({ nom: 'Domaine X', millesime: '2019', couleur: 'rouge' });
+  const chablis = wine({ nom: 'Domaine X', millesime: '2019', appellation: 'Chablis', couleur: 'blanc' });
+  const pommard = wine({ nom: 'Domaine X', millesime: '2019', appellation: 'Pommard', couleur: 'rouge' });
+  const one = dedupeWines([blank, chablis, pommard]);
+  const two = dedupeWines([chablis, pommard, blank]);
+  assert.deepEqual(setOf(one), ['Chablis/blanc', 'Pommard/rouge']);
+  assert.deepEqual(setOf(two), setOf(one));
+  const noColour = wine({ nom: 'Domaine X', millesime: '2019', appellation: '' });
+  assert.deepEqual(setOf(dedupeWines([noColour, chablis, pommard])), ['/', 'Chablis/blanc', 'Pommard/rouge']);
+  assert.deepEqual(setOf(dedupeWines([pommard, noColour, chablis])), ['/', 'Chablis/blanc', 'Pommard/rouge']);
+  const half = wine({ nom: 'Domaine X', millesime: '2019', appellation: 'Pommard' });
+  assert.deepEqual(setOf(dedupeWines([half, chablis, pommard])), ['Chablis/blanc', 'Pommard/rouge']);
+});
+
+test('catalogueId : couleur incluse, valeurs vides de champs ignorées', () => {
+  const base = { nom: 'A', millesime: '2019', appellation: 'Sancerre', couleur: 'blanc', champs: { x1: 'Cuvée' } };
+  assert.notEqual(catalogueId(base), catalogueId({ ...base, couleur: 'rouge' }));
+  assert.equal(catalogueId(base), catalogueId({ ...base, champs: { x2: '', x1: 'Cuvée', x3: '  ' } }));
+});
+
+test('wineToRecord : une colonne rattachée à un champ standard est nettoyée', () => {
+  const sheets = [{ name: 'a', rows: [['Domaine', 'Couleur', 'Prix (€)', 'Millésime'], ['A', 'Rouge', '27,5 €', 'NV']] }];
+  const plan = { sheets: [{ index: 0, use: true, headerRow: 0, columns: [
+    { index: 0, header: 'Domaine', role: 'nom' },
+    ...['Couleur', 'Prix (€)', 'Millésime'].map((header, i) => ({ index: i + 1, header, role: 'custom' })),
+  ] }], nomKeys: [] };
+  const { fiche, keys } = layoutForPlan(DEFAULT_FICHE, plan);
+  assert.deepEqual(keys, { Couleur: 'couleur', 'Prix (€)': 'prix', 'Millésime': 'millesime' });
+  assert.equal(fiche.fields.filter((x) => /^x/.test(x.key)).length, 0);
+  const r = wineToRecord(applyPlan(sheets, plan).wines[0], keys, 'i', 1);
+  assert.equal(r.couleur, 'rouge');
+  assert.equal(r.prix, '27.5');
+  assert.equal(r.millesime, '');
+});
+
+test('applyPlan : plan abîmé toléré', () => {
+  const sheets = [{ name: 'a', rows: [['Domaine'], ['A']] }];
+  assert.deepEqual(applyPlan(sheets, { sheets: [{ index: 0, use: true, headerRow: 0 }] }), { wines: [], skipped: 1 });
+  assert.deepEqual(applyPlan(sheets, { sheets: [{ index: 0, use: true, headerRow: '0', columns: [{ index: 0, header: 'Domaine', role: 'nom' }] }] }), { wines: [], skipped: 0 });
+  assert.deepEqual(applyPlan(sheets, { sheets: [{ index: 0, use: true, headerRow: 0.5, columns: [{ index: 0, header: 'Domaine', role: 'nom' }] }] }), { wines: [], skipped: 0 });
+});
+
+test('en-têtes nommés comme des propriétés d\'objet', () => {
+  const headers = ['constructor', 'toString', '__proto__'];
+  const sheets = [{ name: 'a', rows: [['Domaine', ...headers], ['A', 'c', 't', 'p'], ['A', '', '', 'q']] }];
+  const plan = { sheets: [{ index: 0, use: true, headerRow: 0, columns: [
+    { index: 0, header: 'Domaine', role: 'nom' }, ...headers.map((header, i) => ({ index: i + 1, header, role: 'custom' })),
+  ] }], nomKeys: [] };
+  const [w] = dedupeWines(applyPlan(sheets, plan).wines);
+  assert.deepEqual(Object.keys(w.champs), headers);
+  assert.equal(w.champs.__proto__ === 'p' || Object.getOwnPropertyDescriptor(w.champs, '__proto__')?.value === 'p', true);
+  const { keys } = layoutForPlan(DEFAULT_FICHE, plan);
+  assert.deepEqual(Object.keys(keys), headers);
+  const r = wineToRecord(w, keys, 'i', 1);
+  assert.deepEqual(Object.values(r.champs).sort(), ['c', 'p', 't']);
+});
+
+test('layoutForPlan : ne remplace pas le libellé choisi par « Nom »', () => {
+  const plan = (header) => ({ sheets: [{ index: 0, use: true, headerRow: 0, columns: [{ index: 0, header, role: 'nom' }] }], nomKeys: [] });
+  const renamed = layoutForPlan(DEFAULT_FICHE, plan('Producteur')).fiche;
+  assert.equal(layoutForPlan(renamed, plan('Nom')).fiche.fields[0].label, 'Producteur');
+  assert.equal(layoutForPlan(renamed, plan('PRODUCTEUR')).fiche.fields[0].label, 'Producteur');
+  assert.equal(layoutForPlan(renamed, plan('Domaine')).fiche.fields[0].label, 'Domaine');
+  assert.equal(layoutForPlan(DEFAULT_FICHE, plan('nom')).fiche.fields[0].label, 'Nom / Domaine / Château');
 });

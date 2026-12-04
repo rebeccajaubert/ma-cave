@@ -1202,12 +1202,12 @@ const HEADER_SYNONYMS = [
   ['appellation', ['appellation', 'aoc', 'aop']],
   ['region', ['region']],
   ['cepage', ['cepage', 'cepages']],
-  ['prix', ['prix', 'pu']],
+  ['prix', ['prix', 'pu', 'prix unitaire']],
   ['note', ['note']],
   ['apogee', ['a boire jusqu en', 'apogee', 'garde']],
   ['commentaire', ['commentaire', 'commentaires', 'notes', 'remarques', 'remarque', 'note de degustation']],
-  ['custom', ['classement', 'format', 'fournisseur', ...NAME_PART_SYNONYMS]],
-  ['skip', ['quantite', 'stock', 'qte', 'achats', 'nombre', 'nb']],
+  ['custom', ['classement', 'format', 'fournisseur', 'nom du fournisseur', ...NAME_PART_SYNONYMS]],
+  ['skip', ['quantite', 'stock', 'qte', 'achats', 'nombre', 'nb', 'prix total']],
   ['marker', ['facture', 'quantite sortie', 'date de sortie', 'ecart']],
 ];
 const HEADER_SCAN_ROWS = 30;
@@ -1217,15 +1217,24 @@ const SEARCH_MIN = 2;
 
 const words = (s) => norm(s).split(/[^a-z0-9]+/).filter(Boolean);
 const flat = (s) => words(s).join(' ');
-const SYNONYMS = HEADER_SYNONYMS.flatMap(([kind, list]) => list.map((s) => ({ kind, words: s.split(' ') })))
-  .sort((a, b) => b.words.length - a.words.length);
+const SYNONYMS = HEADER_SYNONYMS.flatMap(([kind, list]) => list.map((s) => ({ kind, words: s.split(' ') })));
+const EXACT_BONUS = 100;
 const NAME_PARTS = NAME_PART_SYNONYMS.map((s) => s.split(' '));
 const startsWithWords = (have, want) => want.every((w, i) => have[i] === w);
 
-function headerKind(header) {
+function headerMatch(header) {
   const have = words(header);
-  return SYNONYMS.find((s) => startsWithWords(have, s.words))?.kind || '';
+  let best = { kind: '', score: 0 };
+  for (const s of SYNONYMS) {
+    if (!startsWithWords(have, s.words)) continue;
+    const score = (have.length === s.words.length ? EXACT_BONUS : 0) + s.words.length;
+    if (score > best.score) best = { kind: s.kind, score };
+  }
+  return best;
 }
+
+const standardCount = (row) => new Set(row.map((v) => headerMatch(v).kind).filter((k) => STANDARD_ROLES.includes(k))).size;
+const setOwn = (o, k, v) => Object.defineProperty(o, k, { value: v, enumerable: true, writable: true, configurable: true });
 
 const cellText = (v) => String(v ?? '').trim();
 const isTextCell = (v) => cellText(v) !== '' && !/^[\d\s.,/:%€-]+$/.test(cellText(v));
@@ -1233,27 +1242,25 @@ const filledCount = (row, test) => (Array.isArray(row) ? row.filter(test).length
 
 function findHeaderRow(rows) {
   const top = rows.slice(0, HEADER_SCAN_ROWS);
-  const known = top.findIndex((r) => filledCount(r, (v) => cellText(v) !== '') >= MIN_HEADER_CELLS && r.some((v) => headerKind(v)));
-  return known >= 0 ? known : top.findIndex((r) => filledCount(r, isTextCell) >= MIN_HEADER_CELLS);
+  let best = -1, bestCount = 0;
+  top.forEach((r, i) => {
+    if (filledCount(r, (v) => cellText(v) !== '') < MIN_HEADER_CELLS) return;
+    const n = standardCount(r);
+    if (n > bestCount) { best = i; bestCount = n; }
+  });
+  return best >= 0 ? best : top.findIndex((r) => filledCount(r, isTextCell) >= MIN_HEADER_CELLS);
 }
 
 function guessSheet(sheet, index) {
   const rows = Array.isArray(sheet?.rows) ? sheet.rows : [];
   const headerRow = findHeaderRow(rows);
   if (headerRow < 0) return { index, use: false, headerRow: 0, columns: [] };
-  const taken = new Set();
-  let markers = 0;
-  const columns = [];
-  rows[headerRow].forEach((cell, i) => {
-    const header = cellText(cell);
-    if (!header) return;
-    const kind = headerKind(header);
-    if (kind === 'marker') markers++;
-    let role = STANDARD_ROLES.includes(kind) || kind === 'custom' ? kind : '';
-    if (STANDARD_ROLES.includes(role) && taken.has(role)) role = '';
-    taken.add(role);
-    columns.push({ index: i, header, role });
-  });
+  const matches = rows[headerRow].map((cell, i) => ({ index: i, header: cellText(cell), ...headerMatch(cell) })).filter((m) => m.header);
+  const winner = new Map();
+  for (const m of matches) if (STANDARD_ROLES.includes(m.kind) && !(winner.get(m.kind)?.score >= m.score)) winner.set(m.kind, m);
+  const roleOf = (m) => (m.kind === 'custom' ? 'custom' : winner.get(m.kind) === m ? m.kind : '');
+  const columns = matches.map((m) => ({ index: m.index, header: m.header, role: roleOf(m) }));
+  const markers = matches.filter((m) => m.kind === 'marker').length;
   const roles = columns.map((c) => c.role);
   const use = roles.includes('nom') && roles.filter((r) => r && r !== 'nom').length > 0 && markers * 2 <= columns.length;
   return { index, use, headerRow, columns };
@@ -1313,7 +1320,7 @@ function rowToWine(row, columns) {
   for (const c of columns) {
     const raw = cellText(row[c.index]);
     if (!raw || !c.role) continue;
-    if (c.role === 'custom') { if (!w.champs[c.header]) w.champs[c.header] = raw; }
+    if (c.role === 'custom') { if (!Object.hasOwn(w.champs, c.header)) setOwn(w.champs, c.header, raw); }
     else if (!w[c.role]) w[c.role] = CLEANERS[c.role] ? CLEANERS[c.role](raw) : raw;
   }
   return w;
@@ -1323,10 +1330,11 @@ export function applyPlan(sheets, plan) {
   const wines = [];
   let skipped = 0;
   for (const s of plan?.sheets || []) {
-    const rows = s.use ? sheets?.[s.index]?.rows : null;
+    const rows = s?.use && Number.isInteger(s.headerRow) && s.headerRow >= 0 ? sheets?.[s.index]?.rows : null;
     if (!Array.isArray(rows)) continue;
+    const columns = Array.isArray(s.columns) ? s.columns : [];
     for (const row of rows.slice(s.headerRow + 1)) {
-      const w = rowToWine(Array.isArray(row) ? row : [], s.columns);
+      const w = rowToWine(Array.isArray(row) ? row : [], columns);
       if (!w.nom || isTotalName(w.nom)) skipped++;
       else wines.push(w);
     }
@@ -1334,28 +1342,49 @@ export function applyPlan(sheets, plan) {
   return { wines, skipped };
 }
 
-const sameWineKey = (w, nomKeys) => [w.nom, w.millesime, ...nomKeys.map((h) => w.champs?.[h])].map(flat).join('\u0000');
-const appellationFits = (a, b) => !flat(a) || !flat(b) || flat(a) === flat(b);
+const SOFT_IDENTITY = ['appellation', 'couleur'];
+const ownChamp = (w, h) => (isPlainObject(w.champs) && Object.hasOwn(w.champs, h) ? w.champs[h] : '');
+const strictKey = (w, nomKeys) => [w.nom, w.millesime, ...nomKeys.map((h) => ownChamp(w, h))].map(flat).join('\u0000');
+const softFits = (a, b) => SOFT_IDENTITY.every((k) => !flat(a[k]) || !flat(b[k]) || flat(a[k]) === flat(b[k]));
+const hasBlankSoft = (w) => SOFT_IDENTITY.some((k) => !flat(w[k]));
 
 function fillEmpty(kept, dup) {
   for (const k of STANDARD_ROLES) if (!kept[k] && dup[k]) kept[k] = dup[k];
-  for (const [h, v] of Object.entries(dup.champs || {})) if (!kept.champs[h] && v) kept.champs[h] = v;
+  for (const [h, v] of Object.entries(dup.champs || {})) if (v && !ownChamp(kept, h)) setOwn(kept.champs, h, v);
+}
+
+function mergeSame(wines, nomKeys) {
+  const exact = new Map();
+  for (const w of wines) {
+    const key = [strictKey(w, nomKeys), ...SOFT_IDENTITY.map((k) => flat(w[k]))].join('\u0000');
+    const kept = exact.get(key);
+    if (kept) fillEmpty(kept, w);
+    else exact.set(key, { ...w, champs: { ...(isPlainObject(w.champs) ? w.champs : {}) } });
+  }
+  return [...exact.values()];
+}
+
+function uniqueFits(entries, nomKeys) {
+  const byKey = new Map();
+  entries.forEach((w, i) => { const k = strictKey(w, nomKeys); byKey.set(k, [...(byKey.get(k) || []), i]); });
+  return entries.map((w, i) => (hasBlankSoft(w) ? byKey.get(strictKey(w, nomKeys)).filter((j) => j !== i && softFits(w, entries[j])) : []));
 }
 
 export function dedupeWines(wines, nomKeys = []) {
+  const entries = mergeSame(wines, nomKeys);
+  const fits = uniqueFits(entries, nomKeys);
+  const target = entries.map((w, i) => {
+    const j = fits[i].length === 1 ? fits[i][0] : i;
+    if (j === i || (hasBlankSoft(entries[j]) && !(fits[j].length === 1 && fits[j][0] === i))) return i;
+    return hasBlankSoft(entries[j]) ? Math.min(i, j) : j;
+  });
   const groups = new Map();
-  const out = [];
-  for (const w of wines) {
-    const key = sameWineKey(w, nomKeys);
-    const group = groups.get(key) || [];
-    const kept = group.find((k) => appellationFits(k.appellation, w.appellation));
-    if (kept) { fillEmpty(kept, w); continue; }
-    const copy = { ...w, champs: { ...(w.champs || {}) } };
-    group.push(copy);
-    groups.set(key, group);
-    out.push(copy);
-  }
-  return out;
+  entries.forEach((w, i) => { const r = target[i]; groups.set(r, [...(groups.get(r) || []), i]); });
+  return [...groups.values()].map((ids) => ids.sort((a, b) => a - b)).sort((a, b) => a[0] - b[0]).map((ids) => {
+    const kept = entries[ids[0]];
+    for (const i of ids.slice(1)) fillEmpty(kept, entries[i]);
+    return kept;
+  });
 }
 
 const keyForLabel = (f, label) => (hasFieldLabel(f, label) ? f.fields.find((x) => norm(x.label) === labelKey(label))?.key : undefined);
@@ -1364,36 +1393,39 @@ export function layoutForPlan(fiche, plan) {
   let cur = normalizeFiche(fiche);
   const keys = {};
   const used = (plan?.sheets || []).filter((s) => s.use);
-  const nomHeader = used.flatMap((s) => s.columns).find((c) => c.role === 'nom')?.header;
-  if (nomHeader && flat(nomHeader) !== flat(standardLabel('nom'))) cur = renameField(cur, 'nom', nomHeader);
-  for (const c of used.flatMap((s) => s.columns)) {
-    if (c.role !== 'custom' || keys[c.header]) continue;
+  const columns = used.flatMap((s) => (Array.isArray(s.columns) ? s.columns : []));
+  const nomHeader = columns.find((c) => c.role === 'nom')?.header;
+  const nomLabel = cur.fields.find((x) => x.key === 'nom').label;
+  if (nomHeader && flat(nomHeader) !== flat(nomLabel) && flat(nomHeader) !== 'nom') cur = renameField(cur, 'nom', nomHeader);
+  for (const c of columns) {
+    if (c.role !== 'custom' || Object.hasOwn(keys, c.header)) continue;
     const existing = keyForLabel(cur, c.header);
-    if (existing) { keys[c.header] = existing; continue; }
+    if (existing) { setOwn(keys, c.header, existing); continue; }
     const key = `x${cur.next}`;
     const next = addCustomField(cur, c.header);
     if (!next.fields.some((x) => x.key === key)) continue;
     cur = next;
-    keys[c.header] = key;
+    setOwn(keys, c.header, key);
   }
-  for (const h of plan?.nomKeys || []) if (isCustomKey(keys[h])) cur = setNameField(cur, keys[h], true);
+  for (const h of plan?.nomKeys || []) if (Object.hasOwn(keys, h) && isCustomKey(keys[h])) cur = setNameField(cur, keys[h], true);
   return { fiche: cur, keys };
 }
 
 export function catalogueId(entry) {
-  const champs = isPlainObject(entry?.champs) ? Object.values(entry.champs).map(flat).sort() : [];
-  return [entry?.nom, entry?.millesime, entry?.appellation].map(flat).concat(champs).join('|');
+  const champs = isPlainObject(entry?.champs) ? Object.values(entry.champs).map(flat).filter(Boolean).sort() : [];
+  return [entry?.nom, entry?.millesime, entry?.appellation, entry?.couleur].map(flat).concat(champs).join('|');
 }
 
 export function wineToRecord(wine, keys, importId, now) {
   const rec = { id: '', ...emptyWine() };
   for (const k of STANDARD_ROLES) rec[k] = cellText(wine?.[k]);
   for (const [h, v] of Object.entries(wine?.champs || {})) {
-    const key = keys?.[h];
+    const key = isPlainObject(keys) && Object.hasOwn(keys, h) ? keys[h] : '';
     const text = cellText(v);
     if (!text || !key) continue;
-    if (isCustomKey(key)) { if (!rec.champs[key]) rec.champs[key] = text; }
-    else if (STANDARD_ROLES.includes(key) && !rec[key]) rec[key] = text;
+    if (isCustomKey(key)) { if (!rec.champs[key]) rec.champs[key] = text; continue; }
+    if (!STANDARD_ROLES.includes(key) || rec[key]) continue;
+    rec[key] = CLEANERS[key] ? CLEANERS[key](text) : text;
   }
   rec.source = 'excel';
   rec.importId = importId;
