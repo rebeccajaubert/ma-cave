@@ -1,0 +1,300 @@
+import { test } from 'node:test';
+import assert from 'node:assert/strict';
+import {
+  guessPlan, applyPlan, colorFromText, dedupeWines, layoutForPlan, wineToRecord, catalogueId,
+  searchCatalogue, mergeCatalogue, catalogueFromBackup, normalizeFiche, addCustomField, DEFAULT_FICHE,
+  displayName,
+} from '../js/lib.js';
+
+const HEADER = ['Référence', 'Domaine', 'Couleur', 'Région', 'Appellation', 'Classement', 'Parcellaire', 'Millésime', 'Format', 'Stock 31/12/2025', 'Achats 2026', 'Écart'];
+const blank = () => HEADER.map(() => '');
+const stock = {
+  name: 'Stock',
+  rows: [
+    ['Inventaire de la cave', ...blank().slice(1)],
+    blank(),
+    ['Inventaire', 'Cave', 'Janvier 2026', ...blank().slice(3)],
+    blank(), blank(), blank(), blank(),
+    HEADER,
+    ['R1', 'Domaine des Tilleuls', 'Rouge', 'Bourgogne', 'Gevrey-Chambertin', '1er Cru', 'Les Cazetiers', '2019', '75 cl', '6', '0', '0'],
+    ['R2', 'Domaine des Tilleuls', 'Rouge', 'Bourgogne', 'Gevrey-Chambertin', '1er Cru', 'Clos Saint-Jacques', '2019', '75 cl', '3', '0', '0'],
+    blank(),
+    ['R3', 'Château Lamarque-Vieux', 'Rosé', 'Provence', 'Côtes de Provence', '', '', 'NV', '75 cl', '12', '', ''],
+    ['R4', 'Maison Perlière', 'Champagne', 'Champagne', 'Champagne', '', '', '45123', 'Magnum', '2', '', ''],
+    ['Total', '', '', '', '', '', '', '', '', '23', '', ''],
+    ['', 'Total', '', '', '', '', '', '', '', '23', '', ''],
+  ],
+};
+const achats = {
+  name: 'Achats 2026',
+  rows: [
+    ['Facture', 'Fournisseur', 'Domaine', 'Millésime', 'Parcellaire', 'Quantité', 'PU HT'],
+    ['F001', 'Cavavin Sud', 'Domaine des Tilleuls', '2019', 'Les Cazetiers', '6', ' 27,5 € '],
+    ['F002', 'Cavavin Sud', 'Clos des Ormes', '2021', '', '12', 'gratuit'],
+  ],
+};
+const factures = { name: 'Factures', rows: [['Facture', 'Fournisseur', 'Quantité', 'PU HT'], ['F001', 'Cavavin Sud', '6', '27,5']] };
+const sorties = {
+  name: 'Sorties',
+  rows: [['Date de sortie', 'Domaine', 'Millésime', 'Quantité sortie', 'Facture', 'Écart'], ['45200', 'Domaine des Tilleuls', '2019', '1', 'F009', '0']],
+};
+const SHEETS = [stock, achats, factures, sorties];
+
+const roleOf = (sheet, header) => sheet.columns.find((c) => c.header === header)?.role;
+
+test('guessPlan : trouve la ligne d\'en-tête sous les lignes de titre', () => {
+  const plan = guessPlan(SHEETS);
+  assert.equal(plan.sheets[0].index, 0);
+  assert.equal(plan.sheets[0].headerRow, 7);
+  assert.equal(plan.sheets[1].headerRow, 0);
+});
+
+test('guessPlan : rôles des colonnes de l\'inventaire', () => {
+  const s = guessPlan(SHEETS).sheets[0];
+  assert.equal(roleOf(s, 'Domaine'), 'nom');
+  assert.equal(roleOf(s, 'Couleur'), 'couleur');
+  assert.equal(roleOf(s, 'Région'), 'region');
+  assert.equal(roleOf(s, 'Appellation'), 'appellation');
+  assert.equal(roleOf(s, 'Millésime'), 'millesime');
+  for (const h of ['Classement', 'Parcellaire', 'Format']) assert.equal(roleOf(s, h), 'custom', h);
+  for (const h of ['Référence', 'Stock 31/12/2025', 'Achats 2026', 'Écart']) assert.equal(roleOf(s, h), '', h);
+  assert.deepEqual(s.columns.map((c) => c.index), HEADER.map((_, i) => i));
+  assert.equal(s.use, true);
+});
+
+test('guessPlan : feuilles utilisées ou non', () => {
+  const plan = guessPlan(SHEETS);
+  assert.deepEqual(plan.sheets.map((s) => s.use), [true, true, false, false]);
+  const a = plan.sheets[1];
+  assert.equal(roleOf(a, 'Domaine'), 'nom');
+  assert.equal(roleOf(a, 'PU HT'), 'prix');
+  assert.equal(roleOf(a, 'Quantité'), '');
+  assert.equal(roleOf(a, 'Fournisseur'), 'custom');
+  assert.equal(roleOf(plan.sheets[3], 'Quantité sortie'), '');
+  assert.deepEqual(plan.nomKeys, ['Parcellaire']);
+});
+
+test('guessPlan : synonymes, majuscules et feuille sans en-tête', () => {
+  const plan = guessPlan([
+    { name: 'a', rows: [['CHATEAU', 'MILLESIME', 'Type', 'Cépages', 'Prix', 'Note', 'À boire jusqu\'en', 'Remarques', 'Cuvée', 'AOC']] },
+    { name: 'b', rows: [['1', '2', '3'], ['4', '5', '6']] },
+    { name: 'c', rows: [] },
+    { name: 'd', rows: [['Producteur', 'Lieu-dit', 'Climat', 'Domaine']] },
+  ]);
+  const s = plan.sheets[0];
+  assert.deepEqual(s.columns.map((c) => c.role), ['nom', 'millesime', 'couleur', 'cepage', 'prix', 'note', 'apogee', 'commentaire', 'custom', 'appellation']);
+  assert.equal(plan.sheets[1].use, false);
+  assert.equal(plan.sheets[2].use, false);
+  assert.equal(plan.sheets[3].use, true);
+  assert.equal(roleOf(plan.sheets[3], 'Domaine'), '');
+  assert.deepEqual(plan.nomKeys, ['Cuvée', 'Lieu-dit', 'Climat']);
+});
+
+test('guessPlan : sans colonne reconnue comme cuvée, nomKeys est vide', () => {
+  assert.deepEqual(guessPlan([{ name: 'a', rows: [['Domaine', 'Millésime', 'Format']] }]).nomKeys, []);
+});
+
+test('applyPlan : lignes de total et lignes vides ignorées, valeurs nettoyées', () => {
+  const plan = guessPlan(SHEETS);
+  const { wines, skipped } = applyPlan(SHEETS, plan);
+  assert.equal(skipped, 3);
+  assert.deepEqual(wines.map((w) => w.nom), ['Domaine des Tilleuls', 'Domaine des Tilleuls', 'Château Lamarque-Vieux', 'Maison Perlière', 'Domaine des Tilleuls', 'Clos des Ormes']);
+  const [w1, , w3, w4, w5, w6] = wines;
+  assert.deepEqual(w1, {
+    nom: 'Domaine des Tilleuls', couleur: 'rouge', millesime: '2019', appellation: 'Gevrey-Chambertin', region: 'Bourgogne',
+    cepage: '', apogee: '', prix: '', note: '', commentaire: '',
+    champs: { Classement: '1er Cru', Parcellaire: 'Les Cazetiers', Format: '75 cl' },
+  });
+  assert.equal(w3.couleur, 'rose');
+  assert.equal(w3.millesime, '');
+  assert.deepEqual(w3.champs, { Format: '75 cl' });
+  assert.equal(w4.couleur, 'bulles');
+  assert.equal(w4.millesime, '');
+  assert.equal(w5.prix, '27.5');
+  assert.equal(w5.millesime, '2019');
+  assert.deepEqual(w5.champs, { Fournisseur: 'Cavavin Sud', Parcellaire: 'Les Cazetiers' });
+  assert.equal(w6.prix, '');
+});
+
+test('applyPlan : années, prix et notes', () => {
+  const sheets = [{ name: 'a', rows: [
+    ['Nom', 'Millésime', 'Apogée', 'Prix', 'Note'],
+    ['A', '2023', '2028-2032', '12', '16,5'],
+    ['B', 'Vers 1998 ', 'garde', 'abc', '17/20'],
+    ['C', '1850', '2150', '1 234,50 €', '-'],
+  ] }];
+  const { wines } = applyPlan(sheets, guessPlan(sheets));
+  assert.deepEqual(wines.map((w) => [w.millesime, w.apogee, w.prix, w.note]), [
+    ['2023', '2032', '12', '16.5'],
+    ['1998', '', '', '17'],
+    ['', '', '1234.5', ''],
+  ]);
+});
+
+test('applyPlan : seules les feuilles utilisées sont lues', () => {
+  const plan = guessPlan(SHEETS);
+  plan.sheets[1].use = false;
+  assert.equal(applyPlan(SHEETS, plan).wines.length, 4);
+});
+
+test('colorFromText : table des couleurs', () => {
+  const table = {
+    Rouge: 'rouge', BLANC: 'blanc', 'Rosé': 'rose', ROSE: 'rose', Champagne: 'bulles', 'Crémant': 'bulles',
+    effervescent: 'bulles', 'Pétillant': 'bulles', Mousseux: 'bulles', Bulles: 'bulles', Moelleux: 'liquoreux',
+    Liquoreux: 'liquoreux', doux: 'liquoreux', Orange: 'autre', autre: 'autre', inconnu: '', '': '', 'vin rouge': 'rouge',
+  };
+  for (const [text, want] of Object.entries(table)) assert.equal(colorFromText(text), want, text);
+  assert.equal(colorFromText(null), '');
+});
+
+const wine = (o) => ({ nom: '', couleur: '', millesime: '', appellation: '', region: '', cepage: '', apogee: '', prix: '', note: '', commentaire: '', champs: {}, ...o });
+
+test('dedupeWines : le même vin sur deux feuilles ne fait qu\'une entrée, complétée', () => {
+  const a = wine({ nom: 'Domaine des Tilleuls', millesime: '2019', champs: { Parcellaire: 'Les Cazetiers' } });
+  const b = wine({ nom: 'DOMAINE DES TILLEULS', millesime: '2019', appellation: 'Gevrey-Chambertin', prix: '27.5', champs: { Parcellaire: 'les cazetiers', Format: '75 cl' } });
+  const out = dedupeWines([a, b], ['Parcellaire']);
+  assert.equal(out.length, 1);
+  assert.equal(out[0].nom, 'Domaine des Tilleuls');
+  assert.equal(out[0].appellation, 'Gevrey-Chambertin');
+  assert.equal(out[0].prix, '27.5');
+  assert.deepEqual(out[0].champs, { Parcellaire: 'Les Cazetiers', Format: '75 cl' });
+  assert.equal(a.appellation, '');
+  assert.deepEqual(a.champs, { Parcellaire: 'Les Cazetiers' });
+});
+
+test('dedupeWines : deux cuvées ou deux millésimes restent distincts', () => {
+  const out = dedupeWines([
+    wine({ nom: 'Domaine des Tilleuls', millesime: '2019', champs: { Parcellaire: 'Les Cazetiers' } }),
+    wine({ nom: 'Domaine des Tilleuls', millesime: '2019', champs: { Parcellaire: 'Clos Saint-Jacques' } }),
+    wine({ nom: 'Domaine des Tilleuls', millesime: '2020', champs: { Parcellaire: 'Clos Saint-Jacques' } }),
+    wine({ nom: 'Domaine des Tilleuls', millesime: '2019', appellation: 'Chablis', champs: { Parcellaire: 'Clos Saint-Jacques' } }),
+    wine({ nom: 'Domaine des Tilleuls', millesime: '2019', appellation: 'Pommard', champs: { Parcellaire: 'Clos Saint-Jacques' } }),
+  ], ['Parcellaire']);
+  assert.equal(out.length, 4);
+});
+
+test('dedupeWines : l\'inventaire et les achats donnent les vins sans doublon', () => {
+  const plan = guessPlan(SHEETS);
+  const out = dedupeWines(applyPlan(SHEETS, plan).wines, plan.nomKeys);
+  assert.equal(out.length, 5);
+  const t = out[0];
+  assert.equal(t.prix, '27.5');
+  assert.equal(t.champs.Fournisseur, 'Cavavin Sud');
+});
+
+const planWith = (customs, extra = {}) => ({
+  sheets: [{ index: 0, use: true, headerRow: 0, columns: [{ index: 0, header: 'Domaine', role: 'nom' }, ...customs.map((h, i) => ({ index: i + 1, header: h, role: 'custom' }))] }],
+  nomKeys: [],
+  ...extra,
+});
+
+test('layoutForPlan : ajoute les champs, réutilise un champ existant, renomme Nom', () => {
+  const start = addCustomField(DEFAULT_FICHE, 'Parcellaire');
+  const before = JSON.stringify(start);
+  const { fiche, keys } = layoutForPlan(start, planWith(['Classement', 'parcellaire', 'Format'], { nomKeys: ['parcellaire'] }));
+  assert.equal(JSON.stringify(start), before);
+  assert.deepEqual(keys, { Classement: 'x2', parcellaire: 'x1', Format: 'x3' });
+  assert.equal(fiche.fields.find((x) => x.key === 'nom').label, 'Domaine');
+  assert.equal(fiche.fields.find((x) => x.key === 'x2').label, 'Classement');
+  assert.deepEqual(fiche.nom, ['x1']);
+  assert.equal(displayName(fiche, { nom: 'Domaine des Tilleuls', champs: { x1: 'Les Cazetiers' } }), 'Domaine des Tilleuls – Les Cazetiers');
+});
+
+test('layoutForPlan : s\'arrête sans bruit à 12 champs', () => {
+  const headers = Array.from({ length: 13 }, (_, i) => `Champ ${i + 1}`);
+  const { fiche, keys } = layoutForPlan(DEFAULT_FICHE, planWith(headers));
+  assert.equal(Object.keys(keys).length, 12);
+  assert.equal(keys['Champ 13'], undefined);
+  assert.equal(fiche.fields.filter((x) => /^x/.test(x.key)).length, 12);
+});
+
+test('layoutForPlan : une colonne Nom garde le libellé standard s\'il est identique, feuilles non utilisées ignorées', () => {
+  const plan = { sheets: [
+    { index: 0, use: true, headerRow: 0, columns: [{ index: 0, header: 'Nom / Domaine / Château', role: 'nom' }] },
+    { index: 1, use: false, headerRow: 0, columns: [{ index: 0, header: 'Domaine', role: 'nom' }, { index: 1, header: 'Format', role: 'custom' }] },
+  ], nomKeys: [] };
+  const { fiche, keys } = layoutForPlan(normalizeFiche({}), plan);
+  assert.equal(fiche.fields[0].label, 'Nom / Domaine / Château');
+  assert.deepEqual(keys, {});
+  assert.deepEqual(layoutForPlan(DEFAULT_FICHE, planWith(['RÉGION'])).keys, { 'RÉGION': 'region' });
+});
+
+test('wineToRecord : une colonne rattachée à un champ standard le remplit s\'il est vide', () => {
+  const r = wineToRecord(wine({ nom: 'A', champs: { 'RÉGION': 'Loire' } }), { 'RÉGION': 'region' }, 'i', 1);
+  assert.equal(r.region, 'Loire');
+  assert.deepEqual(r.champs, {});
+});
+
+test('wineToRecord et catalogueId : clés de fiche, identifiant stable', () => {
+  const w = wine({ nom: 'Domaine des Tilleuls', couleur: 'rouge', millesime: '2019', champs: { Classement: '1er Cru', Parcellaire: 'Les Cazetiers', Perdu: 'x' } });
+  const keys = { Classement: 'x2', Parcellaire: 'x1' };
+  const r = wineToRecord(w, keys, 'imp1', 1000);
+  assert.deepEqual(r, {
+    id: r.id, nom: 'Domaine des Tilleuls', couleur: 'rouge', millesime: '2019', appellation: '', region: '', cepage: '', apogee: '',
+    prix: '', note: '', commentaire: '', champs: { x2: '1er Cru', x1: 'Les Cazetiers' }, source: 'excel', importId: 'imp1', ajout: 1000,
+  });
+  assert.equal(typeof r.id, 'string');
+  assert.equal(r.id, catalogueId({ ...r, champs: { x1: 'Les Cazetiers', x2: '1er Cru' } }));
+  assert.equal(r.id, wineToRecord({ ...w, nom: ' DOMAINE des Tilleuls ' }, keys, 'imp2', 2000).id);
+  assert.notEqual(r.id, catalogueId({ ...r, millesime: '2020' }));
+  assert.notEqual(r.id, catalogueId({ ...r, champs: { x1: 'Clos Saint-Jacques', x2: '1er Cru' } }));
+});
+
+const entry = (nom, o = {}) => ({ id: nom, nom, couleur: '', millesime: '', appellation: '', champs: {}, ...o });
+
+test('searchCatalogue : préfixes sans accents, sur plusieurs champs', () => {
+  const list = [entry('Château Margaux', { millesime: '2015' }), entry('Domaine Marguerite'), entry('Château Latour', { appellation: 'Pauillac' }), entry('Clos X', { champs: { x1: 'Margelles' } })];
+  assert.deepEqual(searchCatalogue(list, 'chat marg').map((e) => e.nom), ['Château Margaux']);
+  assert.deepEqual(searchCatalogue(list, 'PAUIL').map((e) => e.nom), ['Château Latour']);
+  assert.deepEqual(searchCatalogue(list, 'margaux 2015').map((e) => e.nom), ['Château Margaux']);
+  assert.deepEqual(searchCatalogue(list, 'marge').map((e) => e.nom), ['Clos X']);
+  assert.deepEqual(searchCatalogue(list, 'argaux'), []);
+  assert.deepEqual(searchCatalogue(list, 'c'), []);
+  assert.deepEqual(searchCatalogue(list, ' '), []);
+});
+
+test('searchCatalogue : classement et limite', () => {
+  const list = [entry('Vieux Château Bel-Air'), entry('Château Bel-Air Grand Vin'), entry('Château Bel-Air'), entry('Domaine X', { appellation: 'Château-Chalon' }), entry('Château Belle-Vue')];
+  assert.deepEqual(searchCatalogue(list, 'chateau bel').map((e) => e.nom), ['Château Bel-Air', 'Château Belle-Vue', 'Château Bel-Air Grand Vin', 'Vieux Château Bel-Air']);
+  assert.deepEqual(searchCatalogue(list, 'chat').map((e) => e.nom), ['Château Bel-Air', 'Château Belle-Vue', 'Château Bel-Air Grand Vin', 'Vieux Château Bel-Air', 'Domaine X']);
+  assert.equal(searchCatalogue(list, 'chat', 2).length, 2);
+  const many = Array.from({ length: 20 }, (_, i) => entry(`Clos ${String(i).padStart(2, '0')}`));
+  assert.equal(searchCatalogue(many, 'clos').length, 8);
+});
+
+test('searchCatalogue : 5000 vins en moins de 50 ms', () => {
+  const list = Array.from({ length: 5000 }, (_, i) => entry(`Château Numéro ${i} Grand Cru Classé`, { appellation: 'Saint-Émilion', millesime: String(1990 + (i % 30)), champs: { x1: `Cuvée ${i}`, x2: 'Magnum' } }));
+  searchCatalogue(list, 'chat');
+  for (const q of ['ch', 'cha', 'chat', 'chate', 'chateau num 4999', 'saint em 2010', 'zzz']) {
+    const t = performance.now();
+    searchCatalogue(list, q);
+    assert.ok(performance.now() - t < 50, q);
+  }
+  assert.deepEqual(searchCatalogue(list, 'chateau num 4999').map((e) => e.nom), ['Château Numéro 4999 Grand Cru Classé']);
+});
+
+test('mergeCatalogue : doublons ignorés, plafond', () => {
+  const cur = [entry('a'), entry('b')];
+  const r = mergeCatalogue(cur, [entry('b'), entry('c'), entry('c'), entry('d'), entry('e')], 4);
+  assert.deepEqual(r.list.map((e) => e.id), ['a', 'b', 'c', 'd']);
+  assert.equal(r.added, 2);
+  assert.equal(r.dropped, 1);
+  assert.equal(cur.length, 2);
+  const d = mergeCatalogue([], [entry('a')]);
+  assert.equal(d.added, 1);
+  assert.equal(d.dropped, 0);
+});
+
+test('catalogueFromBackup : refuse les données abîmées', () => {
+  for (const raw of [null, undefined, {}, 'x', 3]) assert.equal(catalogueFromBackup(raw), null);
+  assert.deepEqual(catalogueFromBackup([1, null, 'x', { nom: { a: 1 }, id: 'z' }, { nom: 'Sans id' }]), []);
+  const out = catalogueFromBackup([
+    { id: 'a', nom: 'Château A', couleur: 'rouge', millesime: '2019', champs: 'x', pirate: '<script>', source: 'excel', importId: 'i1', ajout: 5 },
+    { id: 'b', nom: 'B', champs: { x1: 'ok', x2: 3, x3: { a: 1 }, autre: 'non' }, prix: 12 },
+  ]);
+  assert.deepEqual(out[0], { id: 'a', nom: 'Château A', couleur: 'rouge', millesime: '2019', appellation: '', region: '', cepage: '', apogee: '', prix: '', note: '', commentaire: '', champs: {}, source: 'excel', importId: 'i1', ajout: 5 });
+  assert.deepEqual(out[1].champs, { x1: 'ok' });
+  assert.equal(out[1].prix, '');
+  assert.equal(out[1].ajout, 0);
+  assert.equal(Object.getPrototypeOf(catalogueFromBackup([{ id: 'c', nom: 'C', champs: JSON.parse('{"__proto__":{"x":1}}') }])[0].champs), Object.prototype);
+});
