@@ -29,6 +29,31 @@ export async function openStore() {
   };
 }
 
+export async function openCatalogue() {
+  const db = await new Promise((res, rej) => {
+    if (!('indexedDB' in globalThis)) return rej(new Error('IndexedDB indisponible'));
+    const r = indexedDB.open('cave-catalogue', 1);
+    r.onupgradeneeded = () => r.result.createObjectStore('vins', { keyPath: 'id' });
+    r.onsuccess = () => { r.result.onversionchange = () => r.result.close(); res(r.result); };
+    r.onerror = () => rej(r.error);
+  });
+
+  const run = (mode, fn) => new Promise((res, rej) => {
+    const tx = db.transaction('vins', mode);
+    const out = fn(tx.objectStore('vins'));
+    tx.oncomplete = () => res(out?.result);
+    tx.onerror = () => rej(tx.error);
+    tx.onabort = () => rej(tx.error);
+  });
+
+  return {
+    getAll: () => run('readonly', (s) => s.getAll()),
+    putMany: (list) => run('readwrite', (s) => { for (const e of list) s.put(e); }),
+    removeMany: (ids) => run('readwrite', (s) => { for (const id of ids) s.delete(id); }),
+    replaceAll: (list) => run('readwrite', (s) => { s.clear(); for (const e of list) s.put(e); }),
+  };
+}
+
 let copiesDb = null;
 export async function openCopies() {
   copiesDb ||= new Promise((res, rej) => {

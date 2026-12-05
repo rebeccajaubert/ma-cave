@@ -1,8 +1,9 @@
-import { forget, forgetQuestion, memoryRows, slotId, parseId, caseIdOf, qty, BOTTLE_D, pileOf, moveCase, undoMoveCase, norm, esc, suggestionsFor, fieldValue, ficheRows, isCustomKey, mergeChamps, splitChampValues, champsChanges, FICHE_FIXED, FICHE_STANDARD, findKnownWine, inheritableFields, inheritableCustomKeys, clamp, placeLost, undoPlaceLost, realRecordCount, totalBottles, normalizeConfig, stepProblem, problemText, newRackKey, findFreeSpot } from './lib.js';
+import { forget, forgetQuestion, memoryRows, slotId, parseId, caseIdOf, qty, BOTTLE_D, pileOf, moveCase, undoMoveCase, norm, esc, suggestionsFor, fieldValue, ficheRows, isCustomKey, mergeChamps, splitChampValues, champsChanges, FICHE_FIXED, suggestionRow, fillPlan, suggestionList, FICHE_STANDARD, findKnownWine, inheritableFields, inheritableCustomKeys, clamp, placeLost, undoPlaceLost, realRecordCount, totalBottles, normalizeConfig, stepProblem, problemText, newRackKey, findFreeSpot } from './lib.js';
 import { getApiKey, cleanApiKey, setApiKey, clearApiKey } from './scan.js';
 import { canRecord, checkScanKey, markHand, runScan, runVoice, showCorrectionsList, showScanSettings, showVoiceZone, startVoice, stopVoice, voice } from './autofill.js';
 import { exportData, restoreCopy, showCopies } from './backup.js';
-import { correctionDraft, correctionSnapshot, getMemory, learnFromSave, restoreCorrections, saveMemory } from './corrections.js';
+import { correctionDraft, correctionSnapshot, dropCorrection, getMemory, learnFromSave, restoreCorrections, saveMemory } from './corrections.js';
+import { getCatalogue } from './catalogue.js';
 import { WINE_FIELDS, addToCase, capacityOf, isCasesRack, locText, removeBottles, styleOf, wineOf } from './cases.js';
 import { getFiche, isShown, nameOf } from './fiche.js';
 import { DEV, TYPES, allBottles, bottleAt, colNo, config, deleteRecord, rackName, persistBatch, records, saveRecord, saved, typeOf, writeConfig } from './data.js';
@@ -14,7 +15,7 @@ import { runSearch } from './search.js';
 import { pick } from './touch.js';
 import { offerUndo, offerUndoAction } from './undo.js';
 import { checkForUpdate } from './updates.js';
-import { $, ask, choose, toast } from './util.js';
+import { $, EXCEL_NOTICE_KEY, WELCOME_KEY, ask, choose, setFlag, toast } from './util.js';
 
 export let selected = null;
 export let lastSlot = null;
@@ -197,7 +198,7 @@ function showForm(id, draft = null) {
   const known = allBottles().filter((x) => x.id !== id), shown = fiche.fields.filter((x) => x.visible && !FICHE_FIXED.includes(x.key));
   const datalist = (key) => `<datalist id="${listId(key)}">${suggestionsFor(known, key).slice(0, 200).map((x) => `<option value="${esc(x)}"></option>`).join('')}</datalist>`;
   openSheet(existing ? 'Modifier la fiche' : inCase ? 'Ajouter des bouteilles' : 'Nouvelle fiche', `
-    <form id="form" data-id="${id}" autocomplete="off">
+    <form id="form" data-id="${id}"${existing ? ' data-edit="1"' : ''} autocomplete="off">
       <div class="loc">${locText(id)}</div>
       <div class="field">Remplir automatiquement
         <div class="autofill">
@@ -210,7 +211,8 @@ function showForm(id, draft = null) {
         <div id="voiceZone"></div>
         <div id="scanStatus" class="scan" role="status" aria-live="polite">${hasKey ? '' : 'Astuce : activez « Lecture automatique » (menu, « Réglages ») pour remplir la fiche à partir d\'une photo ou de la voix.'}</div>
       </div>
-      <label>${label('nom')}<input name="nom" list="dl-nom" value="${esc(fieldValue(b, 'nom'))}" placeholder="Château Margaux" required></label>
+      <label>${label('nom')}<input name="nom" value="${esc(fieldValue(b, 'nom'))}" placeholder="Château Margaux" required aria-controls="suggest"></label>
+      <ul id="suggest" class="suggest" aria-label="Vins déjà connus" hidden></ul>
       <div class="field">${label('couleur')}
         <div class="chips" id="chips">${Object.entries(TYPES).map(([k, t]) =>
           `<button type="button" class="chip${(b.couleur || 'rouge') === k ? ' on' : ''}" data-couleur="${k}"><span class="dot" style="background:${t.css}"></span>${t.nom}</button>`).join('')}</div>
@@ -223,7 +225,7 @@ function showForm(id, draft = null) {
         </div>
       </div>`}
       ${shown.map((x) => fieldHtml(x, b)).join('')}
-      ${['nom', ...shown.map((x) => x.key).filter(hasList)].map(datalist).join('')}
+      ${shown.map((x) => x.key).filter(hasList).map(datalist).join('')}
       <div class="btns">
         <button type="button" class="btn" data-act="cancel">Annuler</button>
         <button type="submit" name="after" value="save" class="btn primary">Enregistrer</button>
@@ -237,7 +239,7 @@ function showForm(id, draft = null) {
   if (b._voice) showVoiceZone(b._voice, '', { hidden: canRecord() });
   if (draft) restoreCorrections($('form'), draft);
 }
-const LISTED = ['nom', 'appellation', 'region', 'cepage'];
+const LISTED = ['appellation', 'region', 'cepage'];
 const FIELD_ATTRS = {
   millesime: 'inputmode="numeric" pattern="[0-9]*" maxlength="4" placeholder="2015"',
   apogee: 'placeholder="2030"',
@@ -291,7 +293,82 @@ export function prefillFromKnown(form) {
   if (n) toast(`Infos reprises de « ${nameOf(known)} »`);
 }
 
+const SUGGEST_DELAY_MS = 120;
+const BLUR_HIDE_MS = 300;
+const SMALL_VIEW_PX = 520;
+const SUGGEST_ROWS = 6;
+const SUGGEST_ROWS_SMALL = 4;
+let suggestSeq = 0;
+let suggested = [];
+const formName = (key) => (isCustomKey(key) ? `champ_${key}` : key);
+const isNomInput = (el) => el?.name === 'nom' && el.form?.id === 'form';
+
+export function hideSuggest() {
+  suggestSeq++; suggested = [];
+  const ul = $('suggest'); if (!ul) return;
+  ul.hidden = true; ul.innerHTML = '';
+}
+function bringNomToTop(form) {
+  const label = form.elements.nom?.closest('label'), body = $('sheetBody');
+  if (label) body.scrollTop += label.getBoundingClientRect().top - body.getBoundingClientRect().top;
+}
+function showSuggest(form, text) {
+  const fiche = getFiche(), id = form.dataset.id;
+  const small = (globalThis.visualViewport?.height ?? window.innerHeight) < SMALL_VIEW_PX;
+  const found = suggestionList(allBottles().filter((x) => x.id !== id), getCatalogue(), text, fiche, small ? SUGGEST_ROWS_SMALL : SUGGEST_ROWS);
+  if (!found.length) return hideSuggest();
+  suggested = found;
+  const ul = $('suggest'), opening = ul.hidden;
+  ul.innerHTML = found.map((entry, i) => {
+    const { title, detail } = suggestionRow(entry, fiche);
+    return `<li><button type="button" data-sug="${i}"><b>${esc(title)}</b>${detail ? `<small>${esc(detail)}</small>` : ''}</button></li>`;
+  }).join('');
+  ul.hidden = false;
+  if (opening) bringNomToTop(form);
+}
+function scheduleSuggest(input) {
+  const form = input.form, text = input.value;
+  if (form.dataset.edit) return;
+  if (norm(text).replace(/[^a-z0-9]/g, '').length < 2) return hideSuggest();
+  const seq = ++suggestSeq;
+  setTimeout(() => { if (seq === suggestSeq && $('form') === form && document.activeElement === input) showSuggest(form, text); }, SUGGEST_DELAY_MS);
+}
+function acceptSuggestion(i) {
+  const entry = suggested[i], form = $('form'); if (!entry || !form) return;
+  const fiche = getFiche(), values = {};
+  for (const el of form.elements) if (el.name) values[el.name.replace(/^champ_(?=x)/, '')] = el.value;
+  const { fields, couleur } = fillPlan(entry, fiche, { values, couleurTouched: !!form.dataset.colorTouched || !!bottleAt(form.dataset.id) });
+  hideSuggest();
+  const auto = (form.dataset.auto || '').split(',').filter(Boolean);
+  for (const [key, value] of Object.entries(fields)) {
+    const el = form.elements[formName(key)]; if (!el) continue;
+    el.value = value; el.classList.add('filled'); setTimeout(() => el.classList.remove('filled'), 1500);
+    dropCorrection(form, key);
+  }
+  form.dataset.auto = auto.filter((k) => !Object.keys(fields).map(formName).includes(k)).join(',');
+  if (couleur) setChip(couleur);
+  form.dataset.picked = fields.nom;
+  toast(`Infos reprises de « ${suggestionRow(entry, fiche).title} »`);
+  const all = [...form.elements], after = all.slice(all.indexOf(form.elements.nom) + 1);
+  const next = after.find((el) => el.name && !['hidden', 'submit', 'button'].includes(el.type) && !el.value.trim());
+  if (next) next.focus(); else form.elements.nom.blur();
+}
+$('sheetBody').addEventListener('input', (e) => { if (isNomInput(e.target)) scheduleSuggest(e.target); });
+$('sheetBody').addEventListener('keydown', (e) => {
+  if (e.key === 'Escape' && isNomInput(e.target) && !$('suggest')?.hidden) { e.preventDefault(); hideSuggest(); }
+});
+$('sheetBody').addEventListener('focusout', (e) => {
+  if (!isNomInput(e.target) && !e.target.closest?.('#suggest')) return;
+  setTimeout(() => {
+    const ul = $('suggest'), now = document.activeElement;
+    if (ul && !ul.hidden && !ul.contains(now) && !isNomInput(now)) hideSuggest();
+  }, BLUR_HIDE_MS);
+});
+for (const type of ['pointerdown', 'mousedown']) $('sheetBody').addEventListener(type, (e) => { if (e.target.closest?.('#suggest')) e.preventDefault(); });
+
 $('sheetBody').addEventListener('click', async (e) => {
+  const sug = e.target.closest('[data-sug]');
+  if (sug) { acceptSuggestion(+sug.dataset.sug); return; }
   const styleChip = e.target.closest('[data-style]');
   if (styleChip) { pickStyle(styleChip); return; }
   const tstep = e.target.closest('[data-tstep]');
@@ -389,7 +466,7 @@ $('sheetBody').addEventListener('click', async (e) => {
   else if (act === 'soon') showSoon();
   else if (act === 'update-check') await checkForUpdate({ manual: true });
   else if (act === 'help') showWelcome();
-  else if (act === 'welcome-ok') { try { localStorage.setItem('cave-bienvenue', '1'); } catch { } closeSheet(); }
+  else if (act === 'welcome-ok') { setFlag(WELCOME_KEY); setFlag(EXCEL_NOTICE_KEY); closeSheet(); }
   else if (act === 'inv-filter') showInventory(e.target.closest('[data-color]')?.dataset.color || '');
   else if (act === 'scan-save') {
     const key = cleanApiKey($('scanKey').value);
@@ -427,7 +504,9 @@ $('sheetBody').addEventListener('click', async (e) => {
 });
 
 $('sheetBody').addEventListener('change', (e) => {
-  if (['nom', 'millesime'].includes(e.target.name) && e.target.form?.id === 'form') prefillFromKnown(e.target.form);
+  if (e.target.form?.id !== 'form' || !['nom', 'millesime'].includes(e.target.name)) return;
+  if (e.target.name === 'nom' && e.target.value === e.target.form.dataset.picked) return;
+  prefillFromKnown(e.target.form);
 });
 $('sheetBody').addEventListener('submit', async (e) => {
   e.preventDefault();

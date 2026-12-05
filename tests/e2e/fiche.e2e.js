@@ -30,7 +30,7 @@ describe('fiche modulable (Chrome, format iPhone)', { skip }, () => {
     await page.run(async (ls, records) => {
       localStorage.clear(); sessionStorage.clear();
       for (const [k, v] of Object.entries(ls)) localStorage.setItem(k, typeof v === 'string' ? v : JSON.stringify(v));
-      for (const k of ['cave-bienvenue', 'cave-demo', 'cave-demo-v4']) localStorage.setItem(k, '1');
+      for (const k of ['cave-bienvenue', 'cave-excel-annonce', 'cave-demo', 'cave-demo-v4']) localStorage.setItem(k, '1');
       localStorage.setItem('cave-dernier-rappel', String(Date.now()));
       const { openStore } = await import('/js/db.js'); const s = await openStore(); await s.replaceAll(records);
     }, { 'cave-config-v5': CONFIG, ...ls }, records);

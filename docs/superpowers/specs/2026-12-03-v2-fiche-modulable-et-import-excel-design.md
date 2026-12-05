@@ -55,7 +55,10 @@ Users have very different Excel layouts and different ideas of what a fiche shou
 
 ## B. Excel import and catalogue
 
-**Entry points.** A first-launch step on an empty cave: « Avez-vous déjà une liste de vos vins dans Excel ? » [Oui, l'importer] [Non, commencer]. Also in menu → Mes données → « Importer mon Excel ».
+**Entry points (three, so the option is easy to find).**
+1. First launch (new user): the welcome screen carries « Vous avez déjà une liste de vos vins dans Excel ? » with a button « Importer mon Excel » above « C'est parti ».
+2. Existing users, **once, at the first opening after the update**: a dialog « Nouveau : importez votre liste de vins depuis Excel. Elle servira à remplir vos fiches plus vite. » with [Importer mon Excel] and [Plus tard]. « Plus tard » says where to find it afterwards. It is shown before the monthly backup reminder, and the reminder waits for the next opening. A brand-new user never sees it (the welcome screen already says it).
+3. Always: menu → Mes données → « Importer mon Excel » as the first row, with a « Nouveau » tag until the first import (or until the user has seen the announcement twice). Réglages → « Mon catalogue (N vins) » shows the count and offers « Vider le catalogue ».
 
 **Flow.**
 1. The user picks a file (Files picker). Parsed on the device.
@@ -66,9 +69,9 @@ Users have very different Excel layouts and different ideas of what a fiche shou
 
 **De-duplication.** Rows from several sheets are merged when domaine/nom, cuvée, appellation and millésime match (normalised with `norm`). A re-import adds only unseen wines.
 
-**Catalogue.** New IndexedDB store `catalogue`: `{ id, nom, couleur, ...standard fields, champs: {...}, source: 'excel', ajout }`. It is not shown on the 3D model, never counted as bottles, and is included in backups (`catalogue` key, optional). A catalogue entry can be removed one by one or all at once from Réglages (after confirmation).
+**Catalogue.** New IndexedDB **database** `cave-catalogue` (store `vins`), separate from `cave-a-vin`: bumping the version of `cave-a-vin` would make an older app version (« Revenir en arrière », maj.html) fail to open it. Entry: `{ id, nom, couleur, ...standard fields, champs: {...}, source: 'excel', ajout }`. It is not shown on the 3D model, never counted as bottles, and is included in backups (`catalogue` key, optional). A catalogue entry can be removed one by one or all at once from Réglages (after confirmation).
 
-**Autocomplete.** While typing in Nom, suggestions come from the catalogue and from placed bottles (placed bottles win on ties). A suggestion shows « Nom · cuvée · millésime · appellation ». Choosing one fills every visible field (millésime stays empty if the Excel row has none, so the user types the vintage). Fuzzy matching reuses the correction machinery (`norm`, `corrections.js` vocabulary) so accents and small typos still find the wine. Nothing changes when no suggestion is chosen.
+**Autocomplete.** While typing in Nom (from 2 letters), a suggestion list under the field shows wines from the catalogue and from placed bottles (placed bottles win on ties; a native datalist cannot fill the other fields on iPhone, so it is a custom list). A suggestion shows « Nom · cuvée · millésime · appellation ». Choosing one fills every visible field (millésime stays empty if the Excel row has none, so the user types the vintage). Fuzzy matching reuses the correction machinery (`norm`, `corrections.js` vocabulary) so accents and small typos still find the wine. Nothing changes when no suggestion is chosen.
 
 ## What the sample Excel showed (informs the design)
 Seven sheets (inventory, outgoing, purchases 2024/2025/2026, stock count, stock comparison); the real header on row 8; the same wines in several sheets; the wine identity spread over Domaine + Appellation + Parcellaire (cuvée) + Millésime; columns without a fiche box today: Classement, Parcellaire (cuvée), Format, Fournisseur; several quantity columns. Hence: multi-sheet choice, header detection, custom fields, name recipe, merging, quantities ignored.

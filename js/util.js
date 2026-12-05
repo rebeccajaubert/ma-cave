@@ -7,6 +7,11 @@ if (['scene', 'sheet', 'nav', 'dialog', 'undoBtn', 'updateBtn'].some((id) => !$(
   throw new Error('Page incomplète (ancienne version en cache)');
 }
 try { sessionStorage.removeItem('cave-reload'); } catch { }
+export const WELCOME_KEY = 'cave-bienvenue';
+export const EXCEL_NOTICE_KEY = 'cave-excel-annonce';
+export const EXCEL_TRIED_KEY = 'cave-excel-essai';
+export function hasFlag(key) { try { return !!localStorage.getItem(key); } catch { return false; } }
+export function setFlag(key) { try { localStorage.setItem(key, '1'); } catch { } }
 export const APP_VERSION = self.APP_VERSION || '?';
 export const APP_FILES = self.APP_FILES || [];
 

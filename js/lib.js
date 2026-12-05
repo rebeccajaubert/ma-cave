@@ -403,6 +403,10 @@ export function backupReminderDue({ now, lastBackup, lastReminder, realCount }) 
   return since(lastBackup) >= 30 * DAY_MS && since(lastReminder) >= 7 * DAY_MS;
 }
 
+export function announcementDue({ welcomed, seen, hasCatalogue, loaded }) {
+  return !!welcomed && !seen && !hasCatalogue && !!loaded;
+}
+
 export function lastLaunchedVersion(stored, summaries) {
   if (stored) return stored;
   const last = [...summaries].filter((c) => c.raison === 'version' && c.vers).sort((a, b) => b.id - a.id)[0];
@@ -1019,6 +1023,7 @@ const MAX_NEXT = 999999;
 
 export const isCustomKey = (key) => typeof key === 'string' && CUSTOM_KEY_RE.test(key);
 const isPlainObject = (v) => !!v && typeof v === 'object' && !Array.isArray(v);
+const hasOwn = (o, k) => Object.prototype.hasOwnProperty.call(o, k);
 const standardLabel = (key) => FICHE_STANDARD.find((s) => s.key === key)?.label;
 
 function cleanLabel(label, key) {
@@ -1102,8 +1107,10 @@ export function customFieldCount(f) {
   return customCount(normalizeFiche(f));
 }
 
+const labelKey = (label) => norm(String(label ?? '').replace(/\s+/g, ' ').trim().slice(0, MAX_LABEL).trim());
+
 export function hasFieldLabel(f, label, exceptKey = null) {
-  const wanted = norm(String(label ?? '').replace(/\s+/g, ' ').trim().slice(0, MAX_LABEL).trim());
+  const wanted = labelKey(label);
   return !!wanted && normalizeFiche(f).fields.some((x) => x.key !== exceptKey && norm(x.label) === wanted);
 }
 
@@ -1189,4 +1196,585 @@ export function fillableFields(f) {
 
 export function ficheFromBackup(raw) {
   return isPlainObject(raw) && Array.isArray(raw.fields) ? normalizeFiche(raw) : null;
+}
+
+const STANDARD_ROLES = ['nom', 'couleur', 'millesime', 'apogee', 'appellation', 'region', 'cepage', 'prix', 'note', 'commentaire'];
+const NAME_PART_SYNONYMS = ['cuvee', 'parcellaire', 'climat', 'lieu dit'];
+const HEADER_SYNONYMS = [
+  ['nom', ['domaine', 'chateau', 'producteur', 'nom', 'vin', 'cuvee principale', 'nom du vin']],
+  ['millesime', ['millesime', 'annee', 'vintage']],
+  ['couleur', ['couleur', 'type']],
+  ['appellation', ['appellation', 'aoc', 'aop']],
+  ['region', ['region']],
+  ['cepage', ['cepage', 'cepages']],
+  ['prix', ['prix', 'pu', 'prix unitaire']],
+  ['note', ['note']],
+  ['apogee', ['a boire jusqu en', 'apogee', 'garde']],
+  ['commentaire', ['commentaire', 'commentaires', 'notes', 'remarques', 'remarque', 'note de degustation']],
+  ['custom', ['classement', 'format', 'fournisseur', 'nom du fournisseur', ...NAME_PART_SYNONYMS]],
+  ['skip', ['quantite', 'stock', 'qte', 'achats', 'nombre', 'nb', 'prix total']],
+  ['marker', ['facture', 'quantite sortie', 'date de sortie', 'ecart']],
+];
+const HEADER_SCAN_ROWS = 30;
+const MIN_HEADER_CELLS = 3;
+const CATALOGUE_MAX = 5000;
+const SEARCH_MIN = 2;
+
+const words = (s) => norm(s).split(/[^a-z0-9]+/).filter(Boolean);
+const flat = (s) => words(s).join(' ');
+const SYNONYMS = HEADER_SYNONYMS.flatMap(([kind, list]) => list.map((s) => ({ kind, words: s.split(' ') })));
+const EXACT_BONUS = 100;
+const NAME_PARTS = NAME_PART_SYNONYMS.map((s) => s.split(' '));
+const startsWithWords = (have, want) => want.every((w, i) => have[i] === w);
+
+function headerMatch(header) {
+  const have = words(header);
+  let best = { kind: '', score: 0 };
+  for (const s of SYNONYMS) {
+    if (!startsWithWords(have, s.words)) continue;
+    const score = (have.length === s.words.length ? EXACT_BONUS : 0) + s.words.length;
+    if (score > best.score) best = { kind: s.kind, score };
+  }
+  return best;
+}
+
+const standardCount = (row) => new Set(row.map((v) => headerMatch(v).kind).filter((k) => STANDARD_ROLES.includes(k))).size;
+const setOwn = (o, k, v) => Object.defineProperty(o, k, { value: v, enumerable: true, writable: true, configurable: true });
+
+const cellText = (v) => String(v ?? '').trim();
+const isTextCell = (v) => cellText(v) !== '' && !/^[\d\s.,/:%€-]+$/.test(cellText(v));
+const filledCount = (row, test) => (Array.isArray(row) ? row.filter(test).length : 0);
+
+function findHeaderRow(rows) {
+  const top = rows.slice(0, HEADER_SCAN_ROWS);
+  let best = -1, bestCount = 0;
+  top.forEach((r, i) => {
+    if (filledCount(r, (v) => cellText(v) !== '') < MIN_HEADER_CELLS) return;
+    const n = standardCount(r);
+    if (n > bestCount) { best = i; bestCount = n; }
+  });
+  return best >= 0 ? best : top.findIndex((r) => filledCount(r, isTextCell) >= MIN_HEADER_CELLS);
+}
+
+function guessSheet(sheet, index) {
+  const rows = Array.isArray(sheet?.rows) ? sheet.rows : [];
+  const headerRow = findHeaderRow(rows);
+  if (headerRow < 0) return { index, use: false, headerRow: 0, columns: [] };
+  const matches = rows[headerRow].map((cell, i) => ({ index: i, header: cellText(cell), ...headerMatch(cell) })).filter((m) => m.header);
+  const winner = new Map();
+  for (const m of matches) if (STANDARD_ROLES.includes(m.kind) && !(winner.get(m.kind)?.score >= m.score)) winner.set(m.kind, m);
+  const roleOf = (m) => (m.kind === 'custom' ? 'custom' : winner.get(m.kind) === m ? m.kind : '');
+  const columns = matches.map((m) => ({ index: m.index, header: m.header, role: roleOf(m) }));
+  const markers = matches.filter((m) => m.kind === 'marker').length;
+  const roles = columns.map((c) => c.role);
+  const use = roles.includes('nom') && roles.filter((r) => r && r !== 'nom').length > 0 && markers * 2 <= columns.length;
+  return { index, use, headerRow, columns };
+}
+
+const isNamePart = (header) => NAME_PARTS.some((p) => startsWithWords(words(header), p));
+
+export function guessPlan(sheets) {
+  const planned = (Array.isArray(sheets) ? sheets : []).map(guessSheet);
+  const nomKeys = [];
+  for (const s of planned.filter((x) => x.use)) {
+    for (const c of s.columns) if (c.role === 'custom' && isNamePart(c.header) && !nomKeys.includes(c.header)) nomKeys.push(c.header);
+  }
+  return { sheets: planned, nomKeys };
+}
+
+const COLOR_WORDS = [
+  ['bulles', ['champagne', 'cremant', 'effervescent', 'petillant', 'mousseux', 'bulles']],
+  ['liquoreux', ['moelleux', 'liquoreux', 'doux']],
+  ['rose', ['rose']],
+  ['rouge', ['rouge']],
+  ['blanc', ['blanc']],
+  ['autre', ['orange', 'autre']],
+];
+
+export function colorFromText(text) {
+  const have = words(text);
+  return COLOR_WORDS.find(([, list]) => list.some((w) => have.includes(w)))?.[0] || '';
+}
+
+const isYear = (t) => /^(?:19|20)\d{2}$/.test(t);
+
+const EXCEL_EPOCH_MS = Date.UTC(1899, 11, 30);
+const SERIAL_MIN = 20000;
+const SERIAL_MAX = 80000;
+
+function serialYear(text) {
+  if (!/^\d{5}$/.test(text) || +text < SERIAL_MIN || +text > SERIAL_MAX) return '';
+  return String(new Date(EXCEL_EPOCH_MS + Number(text) * DAY_MS).getUTCFullYear());
+}
+
+function yearOf(text, last) {
+  const serial = serialYear(cellText(text));
+  if (serial) return serial;
+  const years = (cellText(text).match(/\d+/g) || []).filter(isYear);
+  return (last ? years[years.length - 1] : years[0]) || '';
+}
+
+function numberOf(text, isNote) {
+  let t = cellText(text).replace(/€|eur(os?)?$/i, '').replace(/[\s  ]/g, '').replace(',', '.');
+  if (isNote) t = t.replace(/\/20$/, '');
+  if (!/^\d+(\.\d+)?$/.test(t) || (isNote && Number(t) > NOTE_MAX)) return '';
+  return String(Number(t));
+}
+
+const NOTE_MAX = 20;
+
+const CLEANERS = {
+  couleur: colorFromText,
+  millesime: (v) => yearOf(v, false),
+  apogee: (v) => yearOf(v, true),
+  prix: (v) => numberOf(v, false),
+  note: (v) => numberOf(v, true),
+};
+
+const emptyWine = () => ({ ...Object.fromEntries(STANDARD_ROLES.map((k) => [k, ''])), champs: {} });
+const isTotalName = (nom) => /^(sous )?total\b/.test(flat(nom));
+
+function rowToWine(row, columns) {
+  const w = emptyWine();
+  for (const c of columns) {
+    const raw = cellText(row[c.index]);
+    if (!raw || !c.role) continue;
+    if (c.role === 'custom') { if (!hasOwn(w.champs, c.header)) setOwn(w.champs, c.header, raw); }
+    else if (!w[c.role]) w[c.role] = CLEANERS[c.role] ? CLEANERS[c.role](raw) : raw;
+  }
+  return w;
+}
+
+export function applyPlan(sheets, plan) {
+  const wines = [];
+  let skipped = 0;
+  for (const s of plan?.sheets || []) {
+    const rows = s?.use && Number.isInteger(s.headerRow) && s.headerRow >= 0 ? sheets?.[s.index]?.rows : null;
+    if (!Array.isArray(rows)) continue;
+    const columns = Array.isArray(s.columns) ? s.columns : [];
+    for (const row of rows.slice(s.headerRow + 1)) {
+      const w = rowToWine(Array.isArray(row) ? row : [], columns);
+      if (!w.nom || isTotalName(w.nom)) skipped++;
+      else wines.push(w);
+    }
+  }
+  return { wines, skipped };
+}
+
+const SOFT_IDENTITY = ['appellation', 'couleur'];
+const ownChamp = (w, h) => (isPlainObject(w.champs) && hasOwn(w.champs, h) ? w.champs[h] : '');
+const strictKey = (w, nomKeys) => [w.nom, w.millesime, ...nomKeys.map((h) => ownChamp(w, h))].map(flat).join('\u0000');
+const softFits = (a, b) => SOFT_IDENTITY.every((k) => !flat(a[k]) || !flat(b[k]) || flat(a[k]) === flat(b[k]));
+const hasBlankSoft = (w) => SOFT_IDENTITY.some((k) => !flat(w[k]));
+
+function fillEmpty(kept, dup) {
+  for (const k of STANDARD_ROLES) if (!kept[k] && dup[k]) kept[k] = dup[k];
+  for (const [h, v] of Object.entries(dup.champs || {})) if (v && !ownChamp(kept, h)) setOwn(kept.champs, h, v);
+}
+
+function mergeSame(wines, nomKeys) {
+  const exact = new Map();
+  for (const w of wines) {
+    const key = [strictKey(w, nomKeys), ...SOFT_IDENTITY.map((k) => flat(w[k]))].join('\u0000');
+    const kept = exact.get(key);
+    if (kept) fillEmpty(kept, w);
+    else exact.set(key, { ...w, champs: { ...(isPlainObject(w.champs) ? w.champs : {}) } });
+  }
+  return [...exact.values()];
+}
+
+function uniqueFits(entries, nomKeys) {
+  const byKey = new Map();
+  entries.forEach((w, i) => { const k = strictKey(w, nomKeys); byKey.set(k, [...(byKey.get(k) || []), i]); });
+  return entries.map((w, i) => (hasBlankSoft(w) ? byKey.get(strictKey(w, nomKeys)).filter((j) => j !== i && softFits(w, entries[j])) : []));
+}
+
+export function dedupeWines(wines, nomKeys = []) {
+  const entries = mergeSame(wines, nomKeys);
+  const fits = uniqueFits(entries, nomKeys);
+  const target = entries.map((w, i) => {
+    const j = fits[i].length === 1 ? fits[i][0] : i;
+    if (j === i || (hasBlankSoft(entries[j]) && !(fits[j].length === 1 && fits[j][0] === i))) return i;
+    return hasBlankSoft(entries[j]) ? Math.min(i, j) : j;
+  });
+  const groups = new Map();
+  entries.forEach((w, i) => { const r = target[i]; groups.set(r, [...(groups.get(r) || []), i]); });
+  return [...groups.values()].map((ids) => ids.sort((a, b) => a - b)).sort((a, b) => a[0] - b[0]).map((ids) => {
+    const kept = entries[ids[0]];
+    for (const i of ids.slice(1)) fillEmpty(kept, entries[i]);
+    return kept;
+  });
+}
+
+const keyForLabel = (f, label) => (hasFieldLabel(f, label) ? f.fields.find((x) => norm(x.label) === labelKey(label))?.key : undefined);
+
+export function layoutForPlan(fiche, plan) {
+  let cur = normalizeFiche(fiche);
+  const keys = {};
+  const used = (plan?.sheets || []).filter((s) => s.use);
+  const columns = used.flatMap((s) => (Array.isArray(s.columns) ? s.columns : []));
+  const nomHeader = columns.find((c) => c.role === 'nom')?.header;
+  const nomLabel = cur.fields.find((x) => x.key === 'nom').label;
+  const renamable = nomLabel === standardLabel('nom') && flat(nomHeader) !== flat(nomLabel) && flat(nomHeader) !== 'nom';
+  if (nomHeader && renamable && !hasFieldLabel(cur, nomHeader, 'nom')) cur = renameField(cur, 'nom', nomHeader);
+  for (const c of columns) {
+    if (c.role !== 'custom' || hasOwn(keys, c.header)) continue;
+    const existing = keyForLabel(cur, c.header);
+    if (existing) { setOwn(keys, c.header, existing); continue; }
+    const key = `x${cur.next}`;
+    const next = addCustomField(cur, c.header);
+    if (!next.fields.some((x) => x.key === key)) continue;
+    cur = next;
+    setOwn(keys, c.header, key);
+  }
+  for (const h of plan?.nomKeys || []) if (hasOwn(keys, h) && isCustomKey(keys[h])) cur = setNameField(cur, keys[h], true);
+  return { fiche: cur, keys };
+}
+
+export function remapCatalogueChamps(list, fromFiche, toFiche) {
+  const from = normalizeFiche(fromFiche), to = normalizeFiche(toFiche);
+  const target = new Map();
+  for (const x of from.fields) {
+    const key = isCustomKey(x.key) ? keyForLabel(to, x.label) : undefined;
+    if (key && isCustomKey(key)) target.set(x.key, key);
+  }
+  return (Array.isArray(list) ? list : []).map((e) => {
+    if (!isPlainObject(e)) return e;
+    const champs = {};
+    if (isPlainObject(e.champs)) for (const [k, v] of Object.entries(e.champs)) if (target.has(k) && !hasOwn(champs, target.get(k))) setOwn(champs, target.get(k), v);
+    return { ...e, champs };
+  });
+}
+
+export function restoredFiche(current, raw) {
+  const layout = ficheFromBackup(raw);
+  return layout && normalizeFiche({ ...layout, next: Math.max(layout.next, normalizeFiche(current).next) });
+}
+
+export function catalogueId(entry) {
+  const champs = isPlainObject(entry?.champs) ? Object.values(entry.champs).map(flat).filter(Boolean).sort() : [];
+  return [entry?.nom, entry?.millesime, entry?.appellation, entry?.couleur].map(flat).concat(champs).join('|');
+}
+
+export function catalogueToKeep(raw) {
+  const clean = catalogueFromBackup(raw);
+  return clean && mergeCatalogue([], clean).list;
+}
+
+export function wineToRecord(wine, keys, importId, now) {
+  const rec = { id: '', ...emptyWine() };
+  for (const k of STANDARD_ROLES) rec[k] = cellText(wine?.[k]);
+  for (const [h, v] of Object.entries(wine?.champs || {})) {
+    const key = isPlainObject(keys) && hasOwn(keys, h) ? keys[h] : '';
+    const text = cellText(v);
+    if (!text || !key) continue;
+    if (isCustomKey(key)) { if (!rec.champs[key]) rec.champs[key] = text; continue; }
+    if (!STANDARD_ROLES.includes(key) || rec[key]) continue;
+    rec[key] = CLEANERS[key] ? CLEANERS[key](text) : text;
+  }
+  rec.source = 'excel';
+  rec.importId = importId;
+  rec.ajout = now;
+  rec.id = catalogueId(rec);
+  return rec;
+}
+
+const searchCache = new WeakMap();
+
+function searchIndex(e) {
+  let ix = searchCache.get(e);
+  if (!ix) {
+    const champs = isPlainObject(e.champs) ? Object.values(e.champs).filter((v) => typeof v === 'string') : [];
+    const nomWords = words(e.nom);
+    ix = { nomWords, nomFlat: nomWords.join(' '), all: [...nomWords, ...words([e.appellation, e.millesime, ...champs].join(' '))] };
+    searchCache.set(e, ix);
+  }
+  return ix;
+}
+
+export function searchCatalogue(list, text, limit = 8) {
+  const query = words(text);
+  const q = query.join(' ');
+  if (q.replace(/ /g, '').length < SEARCH_MIN || !Array.isArray(list)) return [];
+  const found = [];
+  for (const e of list) {
+    if (!isPlainObject(e) || typeof e.nom !== 'string') continue;
+    const ix = searchIndex(e);
+    if (!query.every((w) => ix.all.some((t) => t.startsWith(w)))) continue;
+    found.push({ e, starts: ix.nomFlat.startsWith(q) ? 0 : 1, inNom: query.filter((w) => ix.nomWords.some((t) => t.startsWith(w))).length });
+  }
+  found.sort((a, b) => a.starts - b.starts || b.inNom - a.inNom || a.e.nom.length - b.e.nom.length || a.e.nom.localeCompare(b.e.nom, 'fr'));
+  return found.slice(0, limit).map((x) => x.e);
+}
+
+export function warmCatalogueIndex(list) {
+  searchCatalogue(list, 'ab', 1);
+}
+
+export function mergeCatalogue(current, added, max = CATALOGUE_MAX) {
+  const list = [...current];
+  const ids = new Set(list.map((e) => e.id));
+  let count = 0, dropped = 0;
+  for (const e of added) {
+    if (ids.has(e.id)) continue;
+    ids.add(e.id);
+    if (list.length >= max) { dropped++; continue; }
+    list.push(e);
+    count++;
+  }
+  return { list, added: count, dropped };
+}
+
+const stringOr = (v, d = '') => (typeof v === 'string' ? v : d);
+
+function cleanChamps(raw) {
+  const out = {};
+  if (!isPlainObject(raw)) return out;
+  for (const [k, v] of Object.entries(raw)) if (isCustomKey(k) && typeof v === 'string') out[k] = v;
+  return out;
+}
+
+export function catalogueFromBackup(raw) {
+  if (!Array.isArray(raw)) return null;
+  return raw.filter((e) => isPlainObject(e) && typeof e.nom === 'string' && typeof e.id === 'string' && e.id)
+    .map((e) => ({
+      id: e.id,
+      ...Object.fromEntries(STANDARD_ROLES.map((k) => [k, stringOr(e[k])])),
+      champs: cleanChamps(e.champs),
+      source: stringOr(e.source, 'excel'),
+      importId: stringOr(e.importId),
+      ajout: Number.isFinite(e.ajout) ? e.ajout : 0,
+    }));
+}
+
+const SUGGEST_MAX = 6;
+const WINE_COLORS = COLOR_WORDS.map(([c]) => c);
+const suggestKey = (f, b) => `${norm(displayName(f, b))}|${fieldValue(b, 'millesime')}`;
+const byNewest = (a, b) => (b.ajout || 0) - (a.ajout || 0);
+
+export function suggestionRow(entry, fiche) {
+  const f = normalizeFiche(fiche);
+  const detail = ['millesime', 'appellation'].filter((k) => isFieldVisible(f, k)).map((k) => fieldValue(entry, k)).filter(Boolean);
+  return { title: displayName(f, entry) || fieldValue(entry, 'nom'), detail: detail.join(' · ') };
+}
+
+const SAME_YEAR_ONLY = ['apogee', 'prix'];
+const CATALOGUE_ONLY = ['note', 'commentaire'];
+const NAME_MAX_ROWS = 2;
+
+export function fillPlan(entry, fiche, current) {
+  const f = normalizeFiche(fiche), values = isPlainObject(current?.values) ? current.values : {};
+  const fields = {}, nom = fieldValue(entry, 'nom');
+  if (!isPlainObject(entry) || !nom) return { fields, couleur: '' };
+  fields.nom = nom;
+  const typed = (key) => String(values[key] ?? '').trim();
+  const { standard, custom } = fillableFields(f);
+  for (const key of [...standard, ...custom.map((x) => x.key)]) {
+    const value = fieldValue(entry, key);
+    if (value && !typed(key)) fields[key] = value;
+  }
+  const year = isFieldVisible(f, 'millesime') ? typed('millesime') || fields.millesime || '' : null;
+  if (year !== fieldValue(entry, 'millesime')) for (const key of SAME_YEAR_ONLY) delete fields[key];
+  if (entry.source !== 'excel') for (const key of CATALOGUE_ONLY) delete fields[key];
+  const couleur = !current?.couleurTouched && WINE_COLORS.includes(entry.couleur) ? entry.couleur : '';
+  return { fields, couleur };
+}
+
+export function suggestionList(placed, catalogue, text, fiche, limit = SUGGEST_MAX) {
+  const f = normalizeFiche(fiche), seen = new Set(), out = [];
+  const mine = Array.isArray(placed) ? placed.filter(isPlainObject).sort(byNewest) : [];
+  const found = [...searchCatalogue(mine, text, Infinity), ...searchCatalogue(catalogue, text, Infinity)];
+  const perName = new Map();
+  for (const e of found) {
+    const key = suggestKey(f, e), name = norm(displayName(f, e));
+    if (!fieldValue(e, 'nom') || seen.has(key) || (perName.get(name) || 0) >= NAME_MAX_ROWS) continue;
+    seen.add(key);
+    perName.set(name, (perName.get(name) || 0) + 1);
+    out.push(e);
+    if (out.length >= limit) break;
+  }
+  return out;
+}
+
+const { Uint8Array: Bytes } = globalThis;
+
+export async function inflateRaw(data, declaredSize, Stream = globalThis.DecompressionStream) {
+  const reader = new Blob([data]).stream().pipeThrough(new Stream('deflate-raw')).getReader();
+  const parts = [];
+  let size = 0;
+  try {
+    for (let r = await reader.read(); !r.done; r = await reader.read()) {
+      size += r.value.length;
+      if (size > declaredSize) throw new Error('contenu plus gros qu\'annoncé');
+      parts.push(r.value);
+    }
+  } catch (e) {
+    reader.cancel().catch(() => {});
+    throw e;
+  }
+  const out = new Bytes(size);
+  let at = 0;
+  for (const p of parts) { out.set(p, at); at += p.length; }
+  return out;
+}
+
+export function canInflate(Stream = globalThis.DecompressionStream) {
+  try { return !!new Stream('deflate-raw'); } catch { return false; }
+}
+
+const plural = (n, one, many) => `${n} ${n > 1 ? many : one}`;
+export const winesText = (n) => (n > 0 ? plural(n, 'vin', 'vins') : 'aucun vin');
+
+const IMPORT_ERRORS = {
+  old: 'Ce type de fichier (ancien Excel .xls, Numbers…) ne peut pas être lu. Ouvrez-le dans Excel ou Numbers et enregistrez-le en .xlsx ou en .csv.',
+  format: 'Je n\'arrive pas à lire ce fichier. Est-ce bien un fichier Excel (.xlsx) ou CSV ?',
+  size: 'Ce fichier est trop gros (plus de 15 Mo). Gardez seulement la feuille de vos vins, enregistrez, puis réessayez.',
+  empty: 'Ce fichier est vide : je n\'y trouve aucune case remplie.',
+  unzip: 'Votre téléphone est trop ancien pour lire un fichier Excel. Enregistrez-le en CSV depuis Excel (Fichier → Enregistrer sous → CSV) et réessayez.',
+};
+
+export function importErrorMessage(kind) {
+  return hasOwn(IMPORT_ERRORS, kind) ? IMPORT_ERRORS[kind] : IMPORT_ERRORS.format;
+}
+
+export function importSummary(plan, result) {
+  const n = result?.count || 0, skipped = result?.skipped || 0, known = result?.known || 0;
+  if (!n) return 'Je n\'ai trouvé aucun vin à importer.';
+  const sheets = (plan?.sheets || []).filter((s) => s.use).length;
+  const where = sheets > 1 ? ` dans ${sheets} feuilles` : '';
+  const ignored = skipped ? `, ${plural(skipped, 'ligne ignorée', 'lignes ignorées')}` : '';
+  const already = !known ? '' : known >= n ? ' Ils sont tous déjà dans votre catalogue.' : ` ${known} ${known > 1 ? 'sont' : 'est'} déjà dans votre catalogue.`;
+  return `${plural(n, 'vin trouvé', 'vins trouvés')}${where}${ignored}.${already}`;
+}
+
+export function importDoneMessage(added, dropped = 0) {
+  const done = `${winesText(added)} ${added > 1 ? 'ajoutés' : 'ajouté'} à votre catalogue.`;
+  if (!dropped) return done;
+  return `${done} ${dropped} ${dropped > 1 ? 'n\'ont pas pu être ajoutés' : 'n\'a pas pu être ajouté'} : le catalogue est plein (${CATALOGUE_MAX} vins au plus).`;
+}
+
+export function importResultMessage(fresh, added) {
+  if (!added && fresh > 0) return { full: true, text: `Votre catalogue est plein (${CATALOGUE_MAX} vins) : je n'ai rien ajouté. Videz-le dans Réglages → Mon catalogue puis réimportez.` };
+  return { full: false, text: importDoneMessage(added, Math.max(0, fresh - added)) };
+}
+
+export function layoutAfterUndo(previous, current) {
+  const before = normalizeFiche(previous), now = normalizeFiche(current);
+  return normalizeFiche({ ...before, next: Math.max(before.next, now.next) });
+}
+
+const sourceOf = (c) => (typeof c?.source === 'string' ? c.source : cellText(c?.header));
+const planSheets = (plan) => (Array.isArray(plan?.sheets) ? plan.sheets : []);
+const planNomKeys = (plan) => (Array.isArray(plan?.nomKeys) ? plan.nomKeys : []);
+
+export function planWithRefusals(plan, refused) {
+  const no = new Set(refused || []);
+  const sheets = planSheets(plan).map((s) => ({ ...s, columns: (s.columns || []).map((c) => (c.role === 'custom' && no.has(c.header) ? { ...c, role: '' } : c)) }));
+  return { sheets, nomKeys: planNomKeys(plan).filter((h) => !no.has(h)) };
+}
+
+export function setColumnRole(plan, source, role, label = '') {
+  let renamed = null;
+  const sheets = planSheets(plan).map((s) => {
+    const columns = (s.columns || []).map((c) => {
+      if (sourceOf(c) !== source) return { ...c };
+      const header = role === 'custom' ? cellText(label) || source : source;
+      if (c.role === 'custom') renamed = { from: c.header, to: role === 'custom' ? header : null };
+      return { ...c, source, role, header };
+    });
+    if (role && role !== 'custom') for (const c of columns) if (c.role === role && sourceOf(c) !== source) c.role = '';
+    return { ...s, columns };
+  });
+  const customHeaders = new Set(sheets.flatMap((s) => s.columns.filter((c) => c.role === 'custom').map((c) => c.header)));
+  const nomKeys = [];
+  for (const h of planNomKeys(plan)) {
+    const kept = renamed && renamed.from === h ? renamed.to : h;
+    if (kept && customHeaders.has(kept) && !nomKeys.includes(kept)) nomKeys.push(kept);
+  }
+  return { sheets, nomKeys };
+}
+
+export function rolePickerOptions(fiche) {
+  const f = normalizeFiche(fiche);
+  return [
+    { role: '', label: 'Ignorer cette colonne' },
+    ...f.fields.map((x) => (isCustomKey(x.key) ? { role: 'custom', label: x.label, header: x.label } : { role: x.key, label: x.label })),
+    { role: 'custom', label: 'Nouveau champ…', header: '' },
+  ];
+}
+
+export function nameRuleText(fiche) {
+  const f = normalizeFiche(fiche);
+  const shown = new Set(visibleFields(f).map((x) => x.key));
+  const labels = ['nom', ...f.nom.filter((k) => shown.has(k))].map((k) => f.fields.find((x) => x.key === k).label);
+  return `Nom affiché : ${labels.join(NAME_SEPARATOR)}`;
+}
+
+export function previewLines(wines, fiche, keys, max = 3) {
+  return (Array.isArray(wines) ? wines : []).slice(0, max).map((w) => suggestionRow(wineToRecord(w, keys, '', 0), fiche));
+}
+
+function sheetCount(sheets, s, nomKeys) {
+  if (!(s.columns || []).some((c) => c.role === 'nom')) return 0;
+  return dedupeWines(applyPlan(sheets, { sheets: [{ ...s, use: true }] }).wines, nomKeys).length;
+}
+
+function columnText(c, before, layout, keys, refused) {
+  if (c.role === 'custom' && refused.has(c.header)) return { text: 'Pas importée', state: 'refused' };
+  if (!c.role) return { text: 'Pas importée', state: 'off' };
+  if (c.role !== 'custom') return { text: `→ ${layout.fields.find((x) => x.key === c.role)?.label || c.role}`, state: 'standard' };
+  if (!hasOwn(keys, c.header)) return { text: 'Ignorée : trop de champs', state: 'full' };
+  return hasFieldLabel(before, c.header) ? { text: `→ champ « ${c.header} » de votre fiche`, state: 'existing' } : { text: `→ nouveau champ « ${c.header} »`, state: 'new' };
+}
+
+export function importPreview({ sheets, plan, refused = [], fiche, catalogueIds = [], importId = '', now = 0 }) {
+  const no = new Set(refused);
+  const effective = planWithRefusals(plan, no);
+  const before = normalizeFiche(fiche);
+  const { fiche: layout, keys } = layoutForPlan(before, effective);
+  const { wines: rows, skipped } = applyPlan(sheets, effective);
+  const wines = dedupeWines(rows, effective.nomKeys);
+  const records = wines.map((w) => wineToRecord(w, keys, importId, now));
+  const known = new Set(catalogueIds);
+  const fresh = new Set(records.map((r) => r.id).filter((id) => !known.has(id))).size;
+  const already = records.filter((r) => known.has(r.id)).length;
+  const seen = new Set(), columns = [];
+  for (const s of planSheets(plan).filter((x) => x.use)) {
+    for (const c of s.columns || []) {
+      const source = sourceOf(c);
+      if (!source || seen.has(source)) continue;
+      seen.add(source);
+      columns.push({ source, role: c.role, header: c.header, custom: c.role === 'custom', ...columnText(c, before, layout, keys, no) });
+    }
+  }
+  return {
+    plan: effective, fiche: layout, keys, wines, skipped, records, fresh,
+    perSheet: effective.sheets.map((s) => sheetCount(sheets, s, effective.nomKeys)),
+    columns,
+    summary: importSummary(effective, { count: wines.length, skipped, known: already }),
+    nameRule: nameRuleText(layout),
+    preview: previewLines(wines, layout, keys),
+    layoutChanged: JSON.stringify(layout) !== JSON.stringify(before),
+  };
+}
+
+export function withGuessedSheets(plan, guess) {
+  const guessed = planSheets(guess);
+  return { sheets: planSheets(plan).map((s, i) => (s.use || !guessed[i] ? s : { ...guessed[i], use: false })), nomKeys: planNomKeys(plan) };
+}
+
+export function columnSamples(sheets, plan, source, max = 3) {
+  const out = [];
+  const ordered = [...planSheets(plan)].sort((a, b) => Number(!!b.use) - Number(!!a.use));
+  for (const s of ordered) {
+    const c = (s.columns || []).find((x) => sourceOf(x) === source);
+    const rows = c && Number.isInteger(s.headerRow) ? sheets?.[s.index]?.rows : null;
+    if (!Array.isArray(rows)) continue;
+    for (const row of rows.slice(s.headerRow + 1)) {
+      const v = cellText(Array.isArray(row) ? row[c.index] : '');
+      if (v && !out.includes(v)) out.push(v);
+      if (out.length >= max) return out;
+    }
+  }
+  return out;
 }
