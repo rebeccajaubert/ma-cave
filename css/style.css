@@ -267,3 +267,4 @@ body.laying #updateBar { display: none; }
 .xl-col .xl-check.small { margin-top: 4px; }
 #excelMessage .scan { font-size: 17px; margin: 8px 0 14px; }
 .xl-preview .row .n, .xl-preview .row .s { white-space: normal; overflow-wrap: anywhere; }
+#catalogueScreen .cave-note { font-size: 16px; }

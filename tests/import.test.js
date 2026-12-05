@@ -5,7 +5,7 @@ import {
   searchCatalogue, mergeCatalogue, catalogueFromBackup, catalogueToKeep, warmCatalogueIndex, normalizeFiche, addCustomField, DEFAULT_FICHE,
   displayName, setNameField, setFieldVisible, suggestionRow, fillPlan, suggestionList,
   inflateRaw, canInflate, winesText, importErrorMessage, importSummary, importDoneMessage, planWithRefusals, setColumnRole,
-  rolePickerOptions, nameRuleText, previewLines, importPreview, MAX_CUSTOM, withGuessedSheets, columnSamples,
+  rolePickerOptions, nameRuleText, previewLines, importPreview, MAX_CUSTOM, withGuessedSheets, columnSamples, importResultMessage, layoutAfterUndo,
 } from '../js/lib.js';
 import { deflateRawSync } from 'node:zlib';
 
@@ -590,8 +590,8 @@ test('winesText, importSummary, importDoneMessage : textes exacts', () => {
   assert.equal(importSummary(null, null), 'Je n\'ai trouvé aucun vin à importer.');
   assert.equal(importDoneMessage(99), '99 vins ajoutés à votre catalogue.');
   assert.equal(importDoneMessage(1, 0), '1 vin ajouté à votre catalogue.');
-  assert.equal(importDoneMessage(3, 1), '3 vins ajoutés à votre catalogue. 1 autre n\'a pas pu entrer : le catalogue est plein (5000 vins au plus).');
-  assert.equal(importDoneMessage(0, 20), 'aucun vin ajouté à votre catalogue. 20 autres n\'ont pas pu entrer : le catalogue est plein (5000 vins au plus).');
+  assert.equal(importDoneMessage(3, 1), '3 vins ajoutés à votre catalogue. 1 n\'a pas pu être ajouté : le catalogue est plein (5000 vins au plus).');
+  assert.equal(importDoneMessage(5000, 120), '5000 vins ajoutés à votre catalogue. 120 n\'ont pas pu être ajoutés : le catalogue est plein (5000 vins au plus).');
 });
 
 test('planWithRefusals : colonnes refusées ignorées partout, sans toucher au plan d\'origine', () => {
@@ -710,4 +710,21 @@ test('columnSamples : premières valeurs distinctes, feuilles utilisées d\'abor
   assert.deepEqual(columnSamples(SHEETS, plan, 'Parcellaire', 5), ['Les Cazetiers', 'Clos Saint-Jacques']);
   assert.deepEqual(columnSamples(SHEETS, plan, 'Inconnue'), []);
   assert.deepEqual(columnSamples(null, null, 'Domaine'), []);
+});
+
+test('importResultMessage : catalogue plein, rien ajouté ou ajout partiel', () => {
+  assert.deepEqual(importResultMessage(2, 0), { full: true, text: 'Votre catalogue est plein (5000 vins) : je n\'ai rien ajouté. Retirez des vins dans Réglages → Mon catalogue.' });
+  assert.deepEqual(importResultMessage(5120, 5000), { full: false, text: '5000 vins ajoutés à votre catalogue. 120 n\'ont pas pu être ajoutés : le catalogue est plein (5000 vins au plus).' });
+  assert.deepEqual(importResultMessage(3, 3), { full: false, text: '3 vins ajoutés à votre catalogue.' });
+  assert.deepEqual(importResultMessage(1, 1), { full: false, text: '1 vin ajouté à votre catalogue.' });
+});
+
+test('layoutAfterUndo : fiche d\'avant, sans réutiliser une clé de champ déjà donnée', () => {
+  const previous = DEFAULT_FICHE;
+  const current = addCustomField(addCustomField(DEFAULT_FICHE, 'Cuvée'), 'Classement');
+  const back = layoutAfterUndo(previous, current);
+  assert.deepEqual(back.fields, previous.fields);
+  assert.equal(back.next, 3);
+  assert.equal(addCustomField(back, 'Autre').fields.at(-1).key, 'x3');
+  assert.equal(layoutAfterUndo({ ...current, next: 9 }, DEFAULT_FICHE).next, 9);
 });

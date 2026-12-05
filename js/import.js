@@ -1,7 +1,7 @@
-import { MAX_CUSTOM, canInflate, columnSamples, esc, guessPlan, importDoneMessage, importErrorMessage, importPreview, inflateRaw, rolePickerOptions, setColumnRole, winesText, withGuessedSheets } from './lib.js';
+import { MAX_CUSTOM, canInflate, columnSamples, esc, guessPlan, importErrorMessage, importPreview, importResultMessage, inflateRaw, layoutAfterUndo, rolePickerOptions, setColumnRole, winesText, withGuessedSheets } from './lib.js';
 import { MAX_FILE, SheetFileError, readSpreadsheet } from './xlsx.js';
 import { analyseStructure, getApiKey, scanErrorMessage } from './scan.js';
-import { addToCatalogue, catalogueCount, catalogueLoaded, clearCatalogue, getCatalogue, removeFromCatalogue } from './catalogue.js';
+import { addToCatalogue, catalogueCount, catalogueLoaded, clearCatalogue, getCatalogue, removeFromCatalogue, replaceCatalogue } from './catalogue.js';
 import { getFiche, saveFiche } from './fiche.js';
 import { closeSheet, openSheet } from './sheet.js';
 import { offerUndoAction } from './undo.js';
@@ -15,7 +15,10 @@ const ALREADY = 'Ces vins sont déjà dans votre catalogue.';
 let job = null;
 let importing = false;
 
+const UNAVAILABLE = 'Le catalogue n\'est pas disponible sur ce téléphone pour le moment (stockage bloqué). L\'import est impossible.';
+
 export function startExcelImport() {
+  if (!catalogueLoaded()) { showMessage('err', UNAVAILABLE, ''); return; }
   $('excelInput').click();
 }
 
@@ -49,12 +52,12 @@ $('excelInput').addEventListener('change', async (e) => {
   openSheet(TITLE, busyHtml('Je lis votre fichier…'), true);
   try {
     mine.sheets = await readSheets(file);
+    if (job !== mine || !$('excelBusy')) return;
+    await analyse(mine);
   } catch (err) {
-    if (job === mine && $('excelBusy')) showMessage('err', importErrorMessage(err?.kind), retryButton);
-    return;
+    if (!(err instanceof SheetFileError)) console.warn(err);
+    if (job === mine) showMessage('err', importErrorMessage(err instanceof SheetFileError ? err.kind : 'format'), retryButton);
   }
-  if (job !== mine || !$('excelBusy')) return;
-  await analyse(mine);
 });
 
 async function analyse(mine) {
@@ -200,19 +203,23 @@ async function saveImport(v) {
   if (v.layoutChanged && !saveFiche(v.fiche)) { showMessage('err', `Impossible d'enregistrer sur cet appareil (stockage bloqué) : ${NOTHING_IMPORTED}`, ''); return; }
   const savedLayout = JSON.stringify(getFiche());
   const putBack = () => { if (v.layoutChanged && JSON.stringify(getFiche()) === savedLayout) saveFiche(previous); };
+  const undoLayout = () => { if (v.layoutChanged && JSON.stringify(getFiche()) === savedLayout) saveFiche(layoutAfterUndo(previous, getFiche())); };
+  const fresh = [...new Set(v.records.map((r) => r.id))].filter((id) => !before.has(id));
   const res = await addToCatalogue(v.records);
   if (!res) { putBack(); showMessage('err', `Le catalogue n'a pas pu être enregistré (stockage plein ou bloqué) : ${NOTHING_IMPORTED}`, ''); return; }
   const after = new Set(getCatalogue().map((e) => e.id));
-  const added = [...new Set(v.records.map((r) => r.id))].filter((id) => !before.has(id) && after.has(id));
-  if (!added.length) { putBack(); showMessage('ok', ALREADY, catalogueButton); return; }
+  const added = fresh.filter((id) => after.has(id));
+  if (!fresh.length) { putBack(); showMessage('ok', ALREADY, catalogueButton); return; }
+  const result = importResultMessage(fresh.length, added.length);
+  if (result.full) { putBack(); showMessage('err', result.text, catalogueButton); return; }
   job = null;
-  const message = importDoneMessage(res.added, res.dropped);
+  const message = result.text;
   showMessage('ok', message, `${v.layoutChanged ? '<p class="help">Les colonnes choisies sont maintenant des champs de votre fiche (menu, « Réglages », « Ma fiche »).</p>' : ''}
     <p class="help">Quand vous écrirez un nom dans une fiche, je vous proposerai ces vins pour la remplir plus vite.</p>${catalogueButton}`);
   toast(message);
   offerUndoAction(`Import : ${winesText(added.length)}`, async () => {
     if (!await removeFromCatalogue(added)) { toast('Annulation impossible : le catalogue n\'a pas pu être modifié'); return; }
-    putBack();
+    undoLayout();
     toast('Import annulé');
     if ($('catalogueScreen')) showCatalogue();
   });
@@ -221,10 +228,10 @@ async function saveImport(v) {
 export function showCatalogue() {
   const n = catalogueCount();
   openSheet('Mon catalogue', `<div id="catalogueScreen">
-    <p class="cave-sum">${esc(n ? `${winesText(n)} dans le catalogue` : 'Le catalogue est vide')}</p>
+    <p class="cave-sum">${esc(!catalogueLoaded() ? 'Catalogue indisponible' : n ? `${winesText(n)} dans le catalogue` : 'Le catalogue est vide')}</p>
     <p class="cave-note">Importez la liste de vos vins depuis un fichier Excel (.xlsx) ou CSV. Quand vous écrirez un nom dans une fiche, je vous proposerai ces vins pour la remplir plus vite. Aucune bouteille n'est ajoutée à la cave.</p>
-    ${catalogueLoaded() ? '' : '<p class="cave-note warn">Le catalogue n\'a pas pu être ouvert sur cet appareil. Fermez l\'application puis rouvrez-la.</p>'}
-    <div class="btns"><button type="button" class="btn block" data-act="excel-start">${n ? 'Importer un autre fichier' : 'Importer mon Excel'}</button>
+    ${catalogueLoaded() ? '' : `<p class="cave-note warn">${esc(UNAVAILABLE)}</p>`}
+    <div class="btns">${catalogueLoaded() ? `<button type="button" class="btn block" data-act="excel-start">${n ? 'Importer un autre fichier' : 'Importer mon Excel'}</button>` : ''}
       ${n ? '<button type="button" class="btn block" data-act="excel-clear">Vider le catalogue</button>' : ''}
       <button type="button" class="btn block" data-act="settings">Retour aux réglages</button></div></div>`, true);
   $('sheet').classList.add('cave');
@@ -235,9 +242,13 @@ async function emptyCatalogue() {
   if (!n) return;
   const what = n > 1 ? `les ${n} vins` : 'le vin';
   if (!await ask(`Retirer ${what} du catalogue ? Vos bouteilles et vos fiches ne sont pas touchées.`, 'Vider')) return;
+  const kept = [...getCatalogue()];
   if (!await clearCatalogue()) { toast('Impossible de vider le catalogue (stockage plein ou bloqué)'); return; }
-  toast('Catalogue vidé');
   if ($('catalogueScreen')) showCatalogue();
+  offerUndoAction('Catalogue vidé', async () => {
+    toast(await replaceCatalogue(kept) ? 'Catalogue remis' : 'Annulation impossible : le catalogue n\'a pas pu être modifié');
+    if ($('catalogueScreen')) showCatalogue();
+  });
 }
 
 $('sheetBody').addEventListener('click', async (e) => {

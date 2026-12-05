@@ -1610,7 +1610,17 @@ export function importSummary(plan, result) {
 export function importDoneMessage(added, dropped = 0) {
   const done = `${winesText(added)} ${added > 1 ? 'ajoutés' : 'ajouté'} à votre catalogue.`;
   if (!dropped) return done;
-  return `${done} ${dropped} ${dropped > 1 ? 'autres n\'ont' : 'autre n\'a'} pas pu entrer : le catalogue est plein (${CATALOGUE_MAX} vins au plus).`;
+  return `${done} ${dropped} ${dropped > 1 ? 'n\'ont pas pu être ajoutés' : 'n\'a pas pu être ajouté'} : le catalogue est plein (${CATALOGUE_MAX} vins au plus).`;
+}
+
+export function importResultMessage(fresh, added) {
+  if (!added && fresh > 0) return { full: true, text: `Votre catalogue est plein (${CATALOGUE_MAX} vins) : je n'ai rien ajouté. Retirez des vins dans Réglages → Mon catalogue.` };
+  return { full: false, text: importDoneMessage(added, Math.max(0, fresh - added)) };
+}
+
+export function layoutAfterUndo(previous, current) {
+  const before = normalizeFiche(previous), now = normalizeFiche(current);
+  return normalizeFiche({ ...before, next: Math.max(before.next, now.next) });
 }
 
 const sourceOf = (c) => (typeof c?.source === 'string' ? c.source : cellText(c?.header));
