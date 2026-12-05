@@ -215,6 +215,7 @@ body.laying #updateBar { display: none; }
 .crow-new { display: inline-block; margin-left: 8px; padding: 2px 9px; border-radius: 10px; background: var(--gold); color: var(--night); font-size: 13px; font-weight: 600; letter-spacing: .02em; vertical-align: middle; }
 .cave-foot { text-align: center; color: #8fa3c0; font-size: 13px; margin: 20px 0 0; }
 #sheet.cave .btn { background: transparent; color: var(--cream); border-color: var(--gold); margin-top: 16px; }
+#sheet.cave .btn.primary { background: var(--gold); color: var(--night); font-weight: 600; }
 
 #dialogBox.three .btns { flex-direction: column-reverse; align-items: stretch; }
 #dialogBox.three .btns .btn { width: 100%; }
