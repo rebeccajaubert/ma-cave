@@ -13,9 +13,9 @@ Format inspiré de [Keep a Changelog](https://keepachangelog.com/fr/1.1.0/), ver
 - **Importer mon Excel** : la liste de vos vins, déjà notée dans un tableau Excel (`.xlsx`) ou CSV, devient votre **catalogue**. L'app comprend seule la disposition du fichier (lignes de titre, plusieurs feuilles, factures laissées de côté), avec l'aide de l'IA si la lecture automatique est activée, ou sans elle (« Sans l'IA »). Avant de rien écrire, l'écran « Voici ce que j'ai compris » montre le nombre de vins, des exemples, les feuilles et les colonnes utilisées, et les champs qui seront ajoutés à la fiche (« Classement », « Parcellaire »…) ; on peut tout corriger. Après « Importer », **Annuler** retire exactement ces vins et remet la fiche comme avant. Aucune bouteille n'est ajoutée à la cave, et les quantités du fichier ne sont pas reprises. Un ancien Excel (`.xls`), un fichier Numbers ou illisible, ou trop gros (plus de 15 Mo) donne un message clair.
 - **Mon catalogue** (menu → *Réglages* → *Mon catalogue*) : le nombre de vins du catalogue, « Importer un autre fichier » et **Vider le catalogue** (après confirmation, avec « Annuler » juste après). 5 000 vins au plus.
 - **Suggestions dans la fiche** : en tapant le nom d'un vin, une liste propose, juste sous le champ Nom, les vins déjà dans la cave et ceux du catalogue. En toucher un remplit les champs encore vides (couleur, millésime, appellation, région, champs ajoutés…), jamais ceux que vous avez déjà saisis ; le prix et « À boire » ne sont repris que pour le même millésime. Pas de liste quand on modifie une bouteille existante.
-- **Une annonce, une seule fois**, à l'ouverture de l'app pour ceux qui l'utilisent déjà : « Importer mon Excel » ou « Plus tard » (jamais en même temps que le rappel de sauvegarde).
+- **Une annonce, une seule fois**, à l'ouverture de l'app pour ceux qui l'utilisent déjà : « Importer mon Excel » ouvre *Mon catalogue*, avec un grand bouton pour choisir le fichier, ou « Plus tard » (jamais en même temps que le rappel de sauvegarde).
 - Au premier lancement, la **bienvenue** propose aussi « Importer mon Excel ».
-- Dans le menu, **« Importer mon Excel »** en tête de *Mes données*, avec une pastille « Nouveau » jusqu'au premier essai.
+- Dans le menu, **« Importer mon Excel »** en tête de *Mes données*, avec une pastille « Nouveau » jusqu'au premier fichier choisi.
 - Les **sauvegardes** contiennent aussi le catalogue ; à la restauration, le message dit si le catalogue sera remplacé, et une copie de sécurité est gardée même quand le téléphone n'a qu'un catalogue (sans bouteille).
 
 ### Modifié
@@ -23,7 +23,7 @@ Format inspiré de [Keep a Changelog](https://keepachangelog.com/fr/1.1.0/), ver
 - La **recherche** trouve aussi l'année « À boire », le prix, la note et les champs ajoutés.
 - Le formulaire de la fiche présente maintenant **un champ par ligne** : il est plus long à faire défiler sur un téléphone.
 - Sous le champ **Nom**, la liste de propositions du clavier est remplacée par la nouvelle liste de suggestions : elle cherche le **début des mots** (« chat marg » trouve « Château Margaux »), à partir de 2 lettres, et montre 6 vins au plus. Un morceau pris au milieu d'un mot (« arg ») ne trouve plus Margaux.
-- Le fichier de sauvegarde a une partie de plus, `catalogue` ; les anciennes sauvegardes se restaurent toujours.
+- Vos sauvegardes contiennent maintenant aussi votre catalogue de vins. Les anciennes sauvegardes se restaurent toujours.
 
 ## [1.1.3] - 2026-12-03
 

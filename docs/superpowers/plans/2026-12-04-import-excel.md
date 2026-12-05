@@ -18,7 +18,7 @@
 - User data is sacred: write before confirming; one-step « Annuler » right after an import removes exactly what it added; a failed write leaves the previous layout and catalogue untouched; old backups (no `catalogue`) still restore.
 - Never send the whole file to Google: only sheet names and the first 12 rows of each sheet (at most 30 columns, each cell cut at 40 characters), after showing the consent line. Quantities are ignored. Imported wines get no slot and are never counted as bottles.
 - Limits: file at most 15 Mo; at most 20000 rows read per sheet; catalogue at most 5000 wines (extra wines are dropped with a message saying how many).
-- Branch `chantier/import-excel` in worktree `../app_cave-import-excel` (from `main`). Never push or publish without the user's agreement; no version number change; describe the change under `## [Non publié]` in `CHANGELOG.md`; add new files (`js/xlsx.js`, `js/catalogue.js`, `js/import.js`) to `APP_FILES` in `version.js` and to the import table in `index.html` (`tests/version.test.js` enforces it); README updated.
+- Branch `chantier/import-excel` in the single project folder `app_cave` (from `main`, no separate worktree). Never push or publish without the user's agreement; no version number change; describe the change under `## [Non publié]` in `CHANGELOG.md`; add new files (`js/xlsx.js`, `js/catalogue.js`, `js/import.js`) to `APP_FILES` in `version.js` and to the import table in `index.html` (`tests/version.test.js` enforces it); README updated.
 - Before concluding: `npm test`, `npm run test:e2e`, open the app locally in iPhone format with `?debug` and check the console, then run the `code-reviewer` agent and fix « Bloquant » and « Important ».
 
 ## Review Focus
@@ -34,7 +34,7 @@
 
 ### Task 0: Branch
 
-- [ ] **Step 1:** In `../app_cave-import-excel` (branch `chantier/import-excel`, already created from `main`), commit the spec change and this plan (message « Conception : import Excel, plan et points d'entrée »). `npm test` must pass.
+- [ ] **Step 1:** In the project folder `app_cave` (branch `chantier/import-excel`, already created from `main`), commit the spec change and this plan (message « Conception : import Excel, plan et points d'entrée »). `npm test` must pass.
 
 ### Task 1: Spreadsheet reader
 
