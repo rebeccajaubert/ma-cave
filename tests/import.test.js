@@ -5,7 +5,7 @@ import {
   searchCatalogue, mergeCatalogue, catalogueFromBackup, catalogueToKeep, warmCatalogueIndex, normalizeFiche, addCustomField, DEFAULT_FICHE,
   displayName, setNameField, setFieldVisible, suggestionRow, fillPlan, suggestionList,
   inflateRaw, canInflate, winesText, importErrorMessage, importSummary, importDoneMessage, planWithRefusals, setColumnRole,
-  rolePickerOptions, nameRuleText, previewLines, importPreview, MAX_CUSTOM, withGuessedSheets, columnSamples, importResultMessage, layoutAfterUndo,
+  rolePickerOptions, nameRuleText, previewLines, importPreview, MAX_CUSTOM, withGuessedSheets, columnSamples, importResultMessage, layoutAfterUndo, announcementDue,
 } from '../js/lib.js';
 import { deflateRawSync } from 'node:zlib';
 
@@ -727,4 +727,16 @@ test('layoutAfterUndo : fiche d\'avant, sans réutiliser une clé de champ déj�
   assert.equal(back.next, 3);
   assert.equal(addCustomField(back, 'Autre').fields.at(-1).key, 'x3');
   assert.equal(layoutAfterUndo({ ...current, next: 9 }, DEFAULT_FICHE).next, 9);
+});
+
+test('announcementDue : seulement pour qui a déjà l\'app, n\'a pas vu l\'annonce, sans catalogue', () => {
+  assert.equal(announcementDue({ welcomed: false, seen: false, hasCatalogue: false }), false);
+  assert.equal(announcementDue({ welcomed: true, seen: false, hasCatalogue: false }), true);
+  assert.equal(announcementDue({ welcomed: true, seen: true, hasCatalogue: false }), false);
+  assert.equal(announcementDue({ welcomed: true, seen: false, hasCatalogue: true }), false);
+});
+
+test('announcementDue : jamais quand le catalogue n\'a pas pu être chargé (import impossible)', () => {
+  assert.equal(announcementDue({ welcomed: true, seen: false, hasCatalogue: false, loaded: false }), false);
+  assert.equal(announcementDue({ welcomed: true, seen: false, hasCatalogue: false, loaded: true }), true);
 });

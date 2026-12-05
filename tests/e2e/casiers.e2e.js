@@ -38,7 +38,7 @@ describe('éditeur de cave (Chrome, format iPhone)', { skip }, () => {
     await page.run(async (ls, records, bare) => {
       localStorage.clear(); sessionStorage.clear();
       for (const [k, v] of Object.entries(ls)) localStorage.setItem(k, typeof v === 'string' ? v : JSON.stringify(v));
-      if (!bare) for (const k of ['cave-bienvenue', 'cave-demo', 'cave-demo-v4']) localStorage.setItem(k, '1');
+      if (!bare) for (const k of ['cave-bienvenue', 'cave-excel-annonce', 'cave-demo', 'cave-demo-v4']) localStorage.setItem(k, '1');
       localStorage.setItem('cave-dernier-rappel', String(Date.now()));
       const { openStore } = await import('/js/db.js'); const s = await openStore(); await s.replaceAll(records);
     }, ls, records, bare);

@@ -1,20 +1,27 @@
 import { openStore } from './db.js';
-import { lastLaunchedVersion, needsSnapshot, realRecordCount, DAY_MS, shouldResetDemoToVerdelot, DEFAULT_CONFIG, needsLegacyConfig, LEGACY_CONFIG, backupReminderDue, isNewerVersion, readStoredConfig } from './lib.js';
-import { loadCatalogue } from './catalogue.js';
+import { lastLaunchedVersion, needsSnapshot, realRecordCount, DAY_MS, shouldResetDemoToVerdelot, DEFAULT_CONFIG, needsLegacyConfig, LEGACY_CONFIG, backupReminderDue, isNewerVersion, readStoredConfig, announcementDue } from './lib.js';
+import { catalogueCount, catalogueLoaded, loadCatalogue } from './catalogue.js';
 import { BACKUP_KEY, REMINDER_KEY, VERSION_KEY, copiesInfo, exportData, loadCopiesInfo, lsGet, lsSet, setStorageProtected, takeCopy } from './backup.js';
 import { DEV, UNDO_CONFIG_KEY, config, deleteRecord, persist, records, saveRecord, setStore, store, writeConfig } from './data.js';
 import { clearDemo, seedDemo, upgradeCases } from './demo.js';
 import './ficheditor.js';
-import './import.js';
+import { startExcelImport } from './import.js';
 import './layout.js';
 import { showWelcome } from './menu.js';
 import { applyVisibility, camera, frame, hero, heroAnim, last, rebuildBottles, view } from './scene.js';
 import { selectSlot, tapSlot } from './sheet.js';
 import { offerUndoAction } from './undo.js';
 import { checkForUpdate } from './updates.js';
-import { APP_VERSION, ask, toast } from './util.js';
+import { APP_VERSION, EXCEL_NOTICE_KEY, WELCOME_KEY, ask, choose, hasFlag, setFlag, toast } from './util.js';
 
 if (new URLSearchParams(location.search).has('debug')) window.__cave = { tapSlot, selectSlot, saveRecord, deleteRecord, get store() { return store; }, records, view, hero, camera, get heroAnim() { return heroAnim; } };
+function announceExcel() {
+  choose('Nouveau : vous pouvez importer votre liste de vins depuis Excel. Elle servira à remplir vos fiches plus vite.', { ok: 'Importer mon Excel', cancel: 'Plus tard' }).then((answer) => {
+    setFlag(EXCEL_NOTICE_KEY);
+    if (answer === 'ok') startExcelImport();
+    else toast('Vous le retrouverez dans le menu, « Mes données »');
+  });
+}
 (async function start() {
   try {
     setStore(await openStore());
@@ -71,8 +78,9 @@ if (new URLSearchParams(location.search).has('debug')) window.__cave = { tapSlot
 
   let undoCfg = null; try { undoCfg = JSON.parse(sessionStorage.getItem(UNDO_CONFIG_KEY) || 'null'); sessionStorage.removeItem(UNDO_CONFIG_KEY); } catch { }
   if (undoCfg?.previous) offerUndoAction(undoCfg.label || 'Casier retiré', () => { writeConfig(undoCfg.previous); location.reload(); });
-  let welcomed = false; try { welcomed = !!localStorage.getItem('cave-bienvenue'); } catch { }
+  const welcomed = hasFlag(WELCOME_KEY);
   if (!welcomed) showWelcome();
+  else if (copyOk && announcementDue({ welcomed, seen: hasFlag(EXCEL_NOTICE_KEY), hasCatalogue: catalogueCount() > 0, loaded: catalogueLoaded() })) announceExcel();
   else if (copyOk && backupReminderDue({ now: Date.now(), lastBackup: lsGet(BACKUP_KEY), lastReminder: lsGet(REMINDER_KEY), realCount: realRecordCount([...records.values()]) })) {
     lsSet(REMINDER_KEY, String(Date.now()));
     const last = lsGet(BACKUP_KEY);

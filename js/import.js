@@ -5,7 +5,7 @@ import { addToCatalogue, catalogueCount, catalogueLoaded, clearCatalogue, getCat
 import { getFiche, saveFiche } from './fiche.js';
 import { closeSheet, openSheet } from './sheet.js';
 import { offerUndoAction } from './undo.js';
-import { $, ask, toast } from './util.js';
+import { $, EXCEL_NOTICE_KEY, WELCOME_KEY, ask, setFlag, toast } from './util.js';
 
 const { Uint8Array: Bytes } = globalThis;
 const TITLE = 'Importer mon fichier';
@@ -19,6 +19,7 @@ const UNAVAILABLE = 'Le catalogue n\'est pas disponible sur ce téléphone pour 
 
 export function startExcelImport() {
   if (!catalogueLoaded()) { showMessage('err', UNAVAILABLE, ''); return; }
+  setFlag(EXCEL_NOTICE_KEY);
   $('excelInput').click();
 }
 
@@ -251,12 +252,21 @@ async function emptyCatalogue() {
   });
 }
 
+function startFrom(btn) {
+  if (btn.dataset.welcome) {
+    setFlag(WELCOME_KEY);
+    setFlag(EXCEL_NOTICE_KEY);
+    closeSheet();
+  }
+  startExcelImport();
+}
+
 $('sheetBody').addEventListener('click', async (e) => {
   const btn = e.target.closest('button[data-act]');
   if (!btn) return;
   const act = btn.dataset.act;
   if (act === 'catalogue') showCatalogue();
-  else if (act === 'excel-start') startExcelImport();
+  else if (act === 'excel-start') startFrom(btn);
   else if (act === 'excel-noai') skipAi();
   else if (act === 'excel-role') showRolePicker(+btn.dataset.col);
   else if (act === 'excel-pick') pickRole(+btn.dataset.col, +btn.dataset.opt);

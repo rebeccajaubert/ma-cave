@@ -403,6 +403,10 @@ export function backupReminderDue({ now, lastBackup, lastReminder, realCount }) 
   return since(lastBackup) >= 30 * DAY_MS && since(lastReminder) >= 7 * DAY_MS;
 }
 
+export function announcementDue({ welcomed, seen, hasCatalogue, loaded = true }) {
+  return !!welcomed && !seen && !hasCatalogue && loaded;
+}
+
 export function lastLaunchedVersion(stored, summaries) {
   if (stored) return stored;
   const last = [...summaries].filter((c) => c.raison === 'version' && c.vers).sort((a, b) => b.id - a.id)[0];

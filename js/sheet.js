@@ -15,7 +15,7 @@ import { runSearch } from './search.js';
 import { pick } from './touch.js';
 import { offerUndo, offerUndoAction } from './undo.js';
 import { checkForUpdate } from './updates.js';
-import { $, ask, choose, toast } from './util.js';
+import { $, EXCEL_NOTICE_KEY, WELCOME_KEY, ask, choose, setFlag, toast } from './util.js';
 
 export let selected = null;
 export let lastSlot = null;
@@ -466,7 +466,7 @@ $('sheetBody').addEventListener('click', async (e) => {
   else if (act === 'soon') showSoon();
   else if (act === 'update-check') await checkForUpdate({ manual: true });
   else if (act === 'help') showWelcome();
-  else if (act === 'welcome-ok') { try { localStorage.setItem('cave-bienvenue', '1'); } catch { } closeSheet(); }
+  else if (act === 'welcome-ok') { setFlag(WELCOME_KEY); setFlag(EXCEL_NOTICE_KEY); closeSheet(); }
   else if (act === 'inv-filter') showInventory(e.target.closest('[data-color]')?.dataset.color || '');
   else if (act === 'scan-save') {
     const key = cleanApiKey($('scanKey').value);

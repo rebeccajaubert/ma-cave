@@ -11,7 +11,7 @@ import { inRack, last, racks, rk, showRack } from './scene.js';
 import { groupRows, rowHtml, sortBottles } from './search.js';
 import { closeSheet, lastSlot, openSheet, refresh } from './sheet.js';
 import { offerUndo } from './undo.js';
-import { $, APP_VERSION, ask, choose, toast } from './util.js';
+import { $, APP_VERSION, EXCEL_NOTICE_KEY, ask, choose, hasFlag, toast } from './util.js';
 
 $('menuBtn').onclick = showMenu;
 const ICONS = {
@@ -38,6 +38,7 @@ export function showMenu() {
     ${isShown('apogee') ? caveRow('soon', 'glass', 'À boire bientôt') : ''}
     ${caveRow('config', 'grid', 'Rangement de la cave')}
     <div class="cave-sec">Mes données</div>
+    ${caveRow('excel-start', 'book', `Importer mon Excel${!catalogueCount() && !hasFlag(EXCEL_NOTICE_KEY) ? ' <span class="crow-new">Nouveau</span>' : ''}`, 'Vos vins déjà notés dans un tableau')}
     ${caveRow('export', 'shield', 'Sauvegarder mes données', `Dernière sauvegarde : ${lastBackupText()}`)}
     ${storageProtected === false ? `<p class="cave-note warn">${storageLine()}</p>` : ''}
     ${caveRow('settings', 'sliders', 'Réglages')}
@@ -265,6 +266,8 @@ export function showWelcome() {
       <li><b>Cherchez</b> une bouteille en haut de l'écran : elle s'entoure d'orange dans la cave.</li>
     </ol>
     <p class="help">Glissez un doigt pour tourner la maquette ou faire défiler un casier, écartez deux doigts pour zoomer. Tout est enregistré sur ce téléphone, au fur et à mesure.</p>
+    <div class="xl-welcome"><p>Vous avez déjà une liste de vos vins dans Excel ?</p>
+      <div class="btns"><button class="btn block" data-act="excel-start" data-welcome="1">Importer mon Excel</button></div></div>
     <div class="btns"><button class="btn primary block" data-act="welcome-ok">C'est parti</button></div>`, true);
 }
 export function showSoon() {
