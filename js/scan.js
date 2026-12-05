@@ -263,12 +263,13 @@ const SAMPLE_CELL = 40;
 const PLAN_COLUMNS = 256;
 const STRUCTURE_ROLES = [...FICHE_STANDARD.map((s) => s.key), 'custom', ''];
 
+const TEXT_SHEET_NAME = 'Feuille 1';
 const sampleText = (v, max) => String(v ?? '').replace(/\s+/g, ' ').trim().slice(0, max);
 
 export function sampleForAi(sheets) {
   return (Array.isArray(sheets) ? sheets : []).slice(0, SAMPLE_SHEETS).map((sheet, index) => {
     const rows = Array.isArray(sheet?.rows) ? sheet.rows.slice(0, SAMPLE_ROWS) : [];
-    return { name: sampleText(sheet?.name, SAMPLE_CELL), index, rows: rows.map((r) => (Array.isArray(r) ? r.slice(0, SAMPLE_COLUMNS).map((c) => sampleText(c, SAMPLE_CELL)) : [])) };
+    return { name: sheet?.text ? TEXT_SHEET_NAME : sampleText(sheet?.name, SAMPLE_CELL), index, rows: rows.map((r) => (Array.isArray(r) ? r.slice(0, SAMPLE_COLUMNS).map((c) => sampleText(c, SAMPLE_CELL)) : [])) };
   });
 }
 

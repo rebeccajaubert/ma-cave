@@ -234,3 +234,9 @@ test('analyseStructure : réseau, quota et réponse inexploitable font un seul a
   assert.equal(await count(async () => resp(200, reply('pas du json'))), 1);
   assert.equal(await count(async () => resp(200, reply({ sheets: [] }))), 1);
 });
+
+test('sampleForAi : une feuille lue d\'un CSV n\'envoie pas le nom du fichier', () => {
+  const s = sampleForAi([{ name: 'Cave de Jean Dupont 2024', text: true, rows: [['Nom']] }, { name: 'Cave', rows: [['Nom']] }]);
+  assert.deepEqual(s.map((x) => x.name), ['Feuille 1', 'Cave']);
+  assert.ok(!JSON.stringify(s).includes('Dupont'));
+});

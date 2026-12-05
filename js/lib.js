@@ -1023,6 +1023,7 @@ const MAX_NEXT = 999999;
 
 export const isCustomKey = (key) => typeof key === 'string' && CUSTOM_KEY_RE.test(key);
 const isPlainObject = (v) => !!v && typeof v === 'object' && !Array.isArray(v);
+const hasOwn = (o, k) => Object.prototype.hasOwnProperty.call(o, k);
 const standardLabel = (key) => FICHE_STANDARD.find((s) => s.key === key)?.label;
 
 function cleanLabel(label, key) {
@@ -1295,18 +1296,32 @@ export function colorFromText(text) {
   return COLOR_WORDS.find(([, list]) => list.some((w) => have.includes(w)))?.[0] || '';
 }
 
-const YEAR_RE = /(?<!\d)(?:19|20)\d{2}(?!\d)/g;
+const isYear = (t) => /^(?:19|20)\d{2}$/.test(t);
+
+const EXCEL_EPOCH_MS = Date.UTC(1899, 11, 30);
+const SERIAL_MIN = 20000;
+const SERIAL_MAX = 80000;
+
+function serialYear(text) {
+  if (!/^\d{5}$/.test(text) || +text < SERIAL_MIN || +text > SERIAL_MAX) return '';
+  return String(new Date(EXCEL_EPOCH_MS + Number(text) * DAY_MS).getUTCFullYear());
+}
 
 function yearOf(text, last) {
-  const years = cellText(text).match(YEAR_RE) || [];
+  const serial = serialYear(cellText(text));
+  if (serial) return serial;
+  const years = (cellText(text).match(/\d+/g) || []).filter(isYear);
   return (last ? years[years.length - 1] : years[0]) || '';
 }
 
 function numberOf(text, isNote) {
   let t = cellText(text).replace(/€|eur(os?)?$/i, '').replace(/[\s  ]/g, '').replace(',', '.');
   if (isNote) t = t.replace(/\/20$/, '');
-  return /^\d+(\.\d+)?$/.test(t) ? String(Number(t)) : '';
+  if (!/^\d+(\.\d+)?$/.test(t) || (isNote && Number(t) > NOTE_MAX)) return '';
+  return String(Number(t));
 }
+
+const NOTE_MAX = 20;
 
 const CLEANERS = {
   couleur: colorFromText,
@@ -1324,7 +1339,7 @@ function rowToWine(row, columns) {
   for (const c of columns) {
     const raw = cellText(row[c.index]);
     if (!raw || !c.role) continue;
-    if (c.role === 'custom') { if (!Object.hasOwn(w.champs, c.header)) setOwn(w.champs, c.header, raw); }
+    if (c.role === 'custom') { if (!hasOwn(w.champs, c.header)) setOwn(w.champs, c.header, raw); }
     else if (!w[c.role]) w[c.role] = CLEANERS[c.role] ? CLEANERS[c.role](raw) : raw;
   }
   return w;
@@ -1347,7 +1362,7 @@ export function applyPlan(sheets, plan) {
 }
 
 const SOFT_IDENTITY = ['appellation', 'couleur'];
-const ownChamp = (w, h) => (isPlainObject(w.champs) && Object.hasOwn(w.champs, h) ? w.champs[h] : '');
+const ownChamp = (w, h) => (isPlainObject(w.champs) && hasOwn(w.champs, h) ? w.champs[h] : '');
 const strictKey = (w, nomKeys) => [w.nom, w.millesime, ...nomKeys.map((h) => ownChamp(w, h))].map(flat).join('\u0000');
 const softFits = (a, b) => SOFT_IDENTITY.every((k) => !flat(a[k]) || !flat(b[k]) || flat(a[k]) === flat(b[k]));
 const hasBlankSoft = (w) => SOFT_IDENTITY.some((k) => !flat(w[k]));
@@ -1400,9 +1415,10 @@ export function layoutForPlan(fiche, plan) {
   const columns = used.flatMap((s) => (Array.isArray(s.columns) ? s.columns : []));
   const nomHeader = columns.find((c) => c.role === 'nom')?.header;
   const nomLabel = cur.fields.find((x) => x.key === 'nom').label;
-  if (nomHeader && flat(nomHeader) !== flat(nomLabel) && flat(nomHeader) !== 'nom') cur = renameField(cur, 'nom', nomHeader);
+  const renamable = nomLabel === standardLabel('nom') && flat(nomHeader) !== flat(nomLabel) && flat(nomHeader) !== 'nom';
+  if (nomHeader && renamable && !hasFieldLabel(cur, nomHeader, 'nom')) cur = renameField(cur, 'nom', nomHeader);
   for (const c of columns) {
-    if (c.role !== 'custom' || Object.hasOwn(keys, c.header)) continue;
+    if (c.role !== 'custom' || hasOwn(keys, c.header)) continue;
     const existing = keyForLabel(cur, c.header);
     if (existing) { setOwn(keys, c.header, existing); continue; }
     const key = `x${cur.next}`;
@@ -1411,8 +1427,28 @@ export function layoutForPlan(fiche, plan) {
     cur = next;
     setOwn(keys, c.header, key);
   }
-  for (const h of plan?.nomKeys || []) if (Object.hasOwn(keys, h) && isCustomKey(keys[h])) cur = setNameField(cur, keys[h], true);
+  for (const h of plan?.nomKeys || []) if (hasOwn(keys, h) && isCustomKey(keys[h])) cur = setNameField(cur, keys[h], true);
   return { fiche: cur, keys };
+}
+
+export function remapCatalogueChamps(list, fromFiche, toFiche) {
+  const from = normalizeFiche(fromFiche), to = normalizeFiche(toFiche);
+  const target = new Map();
+  for (const x of from.fields) {
+    const key = isCustomKey(x.key) ? keyForLabel(to, x.label) : undefined;
+    if (key && isCustomKey(key)) target.set(x.key, key);
+  }
+  return (Array.isArray(list) ? list : []).map((e) => {
+    if (!isPlainObject(e)) return e;
+    const champs = {};
+    if (isPlainObject(e.champs)) for (const [k, v] of Object.entries(e.champs)) if (target.has(k) && !hasOwn(champs, target.get(k))) setOwn(champs, target.get(k), v);
+    return { ...e, champs };
+  });
+}
+
+export function restoredFiche(current, raw) {
+  const layout = ficheFromBackup(raw);
+  return layout && normalizeFiche({ ...layout, next: Math.max(layout.next, normalizeFiche(current).next) });
 }
 
 export function catalogueId(entry) {
@@ -1429,7 +1465,7 @@ export function wineToRecord(wine, keys, importId, now) {
   const rec = { id: '', ...emptyWine() };
   for (const k of STANDARD_ROLES) rec[k] = cellText(wine?.[k]);
   for (const [h, v] of Object.entries(wine?.champs || {})) {
-    const key = isPlainObject(keys) && Object.hasOwn(keys, h) ? keys[h] : '';
+    const key = isPlainObject(keys) && hasOwn(keys, h) ? keys[h] : '';
     const text = cellText(v);
     if (!text || !key) continue;
     if (isCustomKey(key)) { if (!rec.champs[key]) rec.champs[key] = text; continue; }
@@ -1598,7 +1634,7 @@ const IMPORT_ERRORS = {
 };
 
 export function importErrorMessage(kind) {
-  return Object.hasOwn(IMPORT_ERRORS, kind) ? IMPORT_ERRORS[kind] : IMPORT_ERRORS.format;
+  return hasOwn(IMPORT_ERRORS, kind) ? IMPORT_ERRORS[kind] : IMPORT_ERRORS.format;
 }
 
 export function importSummary(plan, result) {
@@ -1618,7 +1654,7 @@ export function importDoneMessage(added, dropped = 0) {
 }
 
 export function importResultMessage(fresh, added) {
-  if (!added && fresh > 0) return { full: true, text: `Votre catalogue est plein (${CATALOGUE_MAX} vins) : je n'ai rien ajouté. Retirez des vins dans Réglages → Mon catalogue.` };
+  if (!added && fresh > 0) return { full: true, text: `Votre catalogue est plein (${CATALOGUE_MAX} vins) : je n'ai rien ajouté. Videz-le dans Réglages → Mon catalogue puis réimportez.` };
   return { full: false, text: importDoneMessage(added, Math.max(0, fresh - added)) };
 }
 
@@ -1683,11 +1719,11 @@ function sheetCount(sheets, s, nomKeys) {
   return dedupeWines(applyPlan(sheets, { sheets: [{ ...s, use: true }] }).wines, nomKeys).length;
 }
 
-function columnText(c, before, keys, refused) {
+function columnText(c, before, layout, keys, refused) {
   if (c.role === 'custom' && refused.has(c.header)) return { text: 'Pas importée', state: 'refused' };
   if (!c.role) return { text: 'Pas importée', state: 'off' };
-  if (c.role !== 'custom') return { text: `→ ${before.fields.find((x) => x.key === c.role)?.label || c.role}`, state: 'standard' };
-  if (!Object.hasOwn(keys, c.header)) return { text: 'Ignorée : trop de champs', state: 'full' };
+  if (c.role !== 'custom') return { text: `→ ${layout.fields.find((x) => x.key === c.role)?.label || c.role}`, state: 'standard' };
+  if (!hasOwn(keys, c.header)) return { text: 'Ignorée : trop de champs', state: 'full' };
   return hasFieldLabel(before, c.header) ? { text: `→ champ « ${c.header} » de votre fiche`, state: 'existing' } : { text: `→ nouveau champ « ${c.header} »`, state: 'new' };
 }
 
@@ -1708,7 +1744,7 @@ export function importPreview({ sheets, plan, refused = [], fiche, catalogueIds 
       const source = sourceOf(c);
       if (!source || seen.has(source)) continue;
       seen.add(source);
-      columns.push({ source, role: c.role, header: c.header, custom: c.role === 'custom', ...columnText(c, before, keys, no) });
+      columns.push({ source, role: c.role, header: c.header, custom: c.role === 'custom', ...columnText(c, before, layout, keys, no) });
     }
   }
   return {

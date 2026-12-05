@@ -24,6 +24,7 @@ export class SheetFileError extends Error {
 }
 
 const formatError = () => new SheetFileError('format');
+const hasOwn = (o, k) => Object.prototype.hasOwnProperty.call(o, k);
 const u16 = (b, i) => b[i] | (b[i + 1] << 8);
 const u32 = (b, i) => (b[i] | (b[i + 1] << 8) | (b[i + 2] << 16) | (b[i + 3] << 24)) >>> 0;
 
@@ -74,7 +75,7 @@ function codePoint(n) {
 
 function decode(s) {
   return s.replace(/&(#x[0-9a-f]+|#[0-9]+|[a-z]+);/gi, (all, e) => {
-    if (e[0] !== '#') return Object.hasOwn(ENTITIES, e) ? ENTITIES[e] : all;
+    if (e[0] !== '#') return hasOwn(ENTITIES, e) ? ENTITIES[e] : all;
     return codePoint(e[1] === 'x' || e[1] === 'X' ? parseInt(e.slice(2), 16) : parseInt(e.slice(1), 10));
   });
 }
@@ -238,7 +239,7 @@ function delimiter(text) {
   for (const ch of text) {
     if (ch === '"') quoted = !quoted;
     else if (!quoted && (ch === '\n' || ch === '\r')) break;
-    else if (!quoted && Object.hasOwn(count, ch)) count[ch]++;
+    else if (!quoted && hasOwn(count, ch)) count[ch]++;
   }
   return ['\t', ','].reduce((best, c) => (count[c] > count[best] ? c : best), ';');
 }
@@ -307,7 +308,7 @@ async function asSheetError(read) {
 }
 
 function readText(bytes, name) {
-  return [{ name: name.replace(TEXT_EXT, '').trim() || 'Feuille 1', rows: parseCsv(decodeCsv(bytes), MAX_ROWS) }];
+  return [{ name: name.replace(TEXT_EXT, '').trim() || 'Feuille 1', text: true, rows: parseCsv(decodeCsv(bytes), MAX_ROWS) }];
 }
 
 export async function readSpreadsheet(bytes, name, inflate) {
@@ -321,5 +322,5 @@ export async function readSpreadsheet(bytes, name, inflate) {
   const filled = sheets.map((s) => ({ ...s, rows: tidy(s.rows) })).filter((s) => s.rows.length);
   if (!filled.length) throw new SheetFileError('empty');
   const visible = filled.filter((s) => !s.hidden);
-  return { sheets: (visible.length ? visible : filled).map((s) => ({ name: s.name, rows: s.rows })) };
+  return { sheets: (visible.length ? visible : filled).map((s) => ({ name: s.name, ...(s.text ? { text: true } : {}), rows: s.rows })) };
 }

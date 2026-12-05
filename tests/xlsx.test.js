@@ -235,7 +235,7 @@ test('decodeCsv : UTF-8 (avec BOM), sinon windows-1252, UTF-16 avec BOM', () => 
 test('readSpreadsheet : csv, tsv et txt lus comme du texte, une feuille nommée d\'après le fichier', async () => {
   const csv = new Uint8Array([...new TextEncoder().encode('Nom;Couleur\n'), 0x52, 0x6f, 0x73, 0xe9, 0x3b, 0x72, 0x6f, 0x73, 0xe9, 0x0a]);
   const { sheets } = await readSpreadsheet(csv, 'Ma cave.CSV', inflate);
-  assert.deepEqual(sheets, [{ name: 'Ma cave', rows: [['Nom', 'Couleur'], ['Rosé', 'rosé']] }]);
+  assert.deepEqual(sheets, [{ name: 'Ma cave', text: true, rows: [['Nom', 'Couleur'], ['Rosé', 'rosé']] }]);
   const tsv = await readSpreadsheet(new TextEncoder().encode(' a \tb\n<script>x</script>\t'), 'liste.tsv', inflate);
   assert.deepEqual(tsv.sheets[0].rows, [['a', 'b'], ['<script>x</script>', '']]);
   const txt = await readSpreadsheet(new TextEncoder().encode('x,y'), 'liste.txt', inflate);
@@ -250,4 +250,9 @@ test('readSpreadsheet : csv de 25000 lignes limité à 20000', async () => {
 
 test('readSpreadsheet : fichier d\'un autre type (image) : « format »', async () => {
   await failsWith(readSpreadsheet(new Uint8Array([0x89, 0x50, 0x4e, 0x47, 0, 0, 0, 0]), 'photo.png', inflate), 'format');
+});
+
+test('readSpreadsheet : les feuilles d\'un .xlsx ne sont pas marquées comme du texte', async () => {
+  const { sheets } = await readSpreadsheet(makeXlsx([{ name: 'Cave', rows: [['Nom', 'Couleur'], ['A', 'rouge']] }]), 'cave.xlsx', inflate);
+  assert.deepEqual(sheets, [{ name: 'Cave', rows: [['Nom', 'Couleur'], ['A', 'rouge']] }]);
 });

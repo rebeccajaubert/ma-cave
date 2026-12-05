@@ -6,6 +6,7 @@ import {
   displayName, setNameField, setFieldVisible, suggestionRow, fillPlan, suggestionList,
   inflateRaw, canInflate, winesText, importErrorMessage, importSummary, importDoneMessage, planWithRefusals, setColumnRole,
   rolePickerOptions, nameRuleText, previewLines, importPreview, MAX_CUSTOM, withGuessedSheets, columnSamples, importResultMessage, layoutAfterUndo, announcementDue,
+  remapCatalogueChamps, renameField, restoredFiche,
 } from '../js/lib.js';
 import { deflateRawSync } from 'node:zlib';
 
@@ -112,7 +113,7 @@ test('applyPlan : lignes de total et lignes vides ignorées, valeurs nettoyées'
   assert.equal(w3.millesime, '');
   assert.deepEqual(w3.champs, { Format: '75 cl' });
   assert.equal(w4.couleur, 'bulles');
-  assert.equal(w4.millesime, '');
+  assert.equal(w4.millesime, '2023');
   assert.equal(w5.prix, '27.5');
   assert.equal(w5.millesime, '2019');
   assert.deepEqual(w5.champs, { Fournisseur: 'Cavavin Sud', Parcellaire: 'Les Cazetiers' });
@@ -425,7 +426,7 @@ test('layoutForPlan : ne remplace pas le libellé choisi par « Nom »', () => {
   const renamed = layoutForPlan(DEFAULT_FICHE, plan('Producteur')).fiche;
   assert.equal(layoutForPlan(renamed, plan('Nom')).fiche.fields[0].label, 'Producteur');
   assert.equal(layoutForPlan(renamed, plan('PRODUCTEUR')).fiche.fields[0].label, 'Producteur');
-  assert.equal(layoutForPlan(renamed, plan('Domaine')).fiche.fields[0].label, 'Domaine');
+  assert.equal(layoutForPlan(renamed, plan('Domaine')).fiche.fields[0].label, 'Producteur');
   assert.equal(layoutForPlan(DEFAULT_FICHE, plan('nom')).fiche.fields[0].label, 'Nom / Domaine / Château');
 });
 
@@ -666,7 +667,7 @@ test('importPreview : résumé, feuilles, colonnes et fiche calculés ensemble',
   assert.ok(p.records.every((r) => r.importId === 'i1' && r.ajout === 5 && r.source === 'excel'));
   assert.deepEqual(p.preview[0], { title: 'Domaine des Tilleuls – Les Cazetiers', detail: '2019 · Gevrey-Chambertin' });
   const col = (s) => p.columns.find((c) => c.source === s);
-  assert.equal(col('Domaine').text, '→ Nom / Domaine / Château');
+  assert.equal(col('Domaine').text, '→ Domaine');
   assert.equal(col('Classement').text, '→ nouveau champ « Classement »');
   assert.equal(col('Référence').text, 'Pas importée');
   assert.equal(col('Fournisseur').state, 'new');
@@ -713,7 +714,7 @@ test('columnSamples : premières valeurs distinctes, feuilles utilisées d\'abor
 });
 
 test('importResultMessage : catalogue plein, rien ajouté ou ajout partiel', () => {
-  assert.deepEqual(importResultMessage(2, 0), { full: true, text: 'Votre catalogue est plein (5000 vins) : je n\'ai rien ajouté. Retirez des vins dans Réglages → Mon catalogue.' });
+  assert.deepEqual(importResultMessage(2, 0), { full: true, text: 'Votre catalogue est plein (5000 vins) : je n\'ai rien ajouté. Videz-le dans Réglages → Mon catalogue puis réimportez.' });
   assert.deepEqual(importResultMessage(5120, 5000), { full: false, text: '5000 vins ajoutés à votre catalogue. 120 n\'ont pas pu être ajoutés : le catalogue est plein (5000 vins au plus).' });
   assert.deepEqual(importResultMessage(3, 3), { full: false, text: '3 vins ajoutés à votre catalogue.' });
   assert.deepEqual(importResultMessage(1, 1), { full: false, text: '1 vin ajouté à votre catalogue.' });
@@ -739,4 +740,85 @@ test('announcementDue : seulement pour qui a déjà l\'app, n\'a pas vu l\'annon
 test('announcementDue : jamais quand le catalogue n\'a pas pu être chargé, ou sans l\'information', () => {
   assert.equal(announcementDue({ welcomed: true, seen: false, hasCatalogue: false, loaded: false }), false);
   assert.equal(announcementDue({ welcomed: true, seen: false, hasCatalogue: false }), false);
+});
+
+test('années : sans lookbehind, une plage donne ses deux bouts, un nombre trop long rien', () => {
+  const sheets = [{ name: 'a', rows: [
+    ['Nom', 'Millésime', 'Apogée'],
+    ['A', '2015-2030', '2015-2030'],
+    ['B', '12015', '120301'],
+    ['C', 'récolte 1998', 'avant 2040 !'],
+  ] }];
+  const { wines } = applyPlan(sheets, guessPlan(sheets));
+  assert.deepEqual(wines.map((w) => [w.millesime, w.apogee]), [['2015', '2030'], ['', ''], ['1998', '2040']]);
+});
+
+test('années : un numéro de date Excel devient son année, les autres nombres rien', () => {
+  const sheets = [{ name: 'a', rows: [
+    ['Nom', 'Millésime', 'Apogée'],
+    ['A', '45123', '47849'],
+    ['B', '19999', '80001'],
+    ['C', '45123,5', '123'],
+  ] }];
+  const { wines } = applyPlan(sheets, guessPlan(sheets));
+  assert.deepEqual(wines.map((w) => [w.millesime, w.apogee]), [['2023', '2031'], ['', ''], ['', '']]);
+});
+
+test('note : sur 20 seulement, une note sur 100 est laissée de côté', () => {
+  const sheets = [{ name: 'a', rows: [['Nom', 'Millésime', 'Note'], ['A', '2015', '92'], ['B', '2015', '17/20'], ['C', '2015', '20'], ['D', '2015', '0'], ['E', '2015', '15,5'], ['F', '2015', '20.5']] }];
+  const { wines } = applyPlan(sheets, guessPlan(sheets));
+  assert.deepEqual(wines.map((w) => w.note), ['', '17', '20', '0', '15.5', '']);
+});
+
+const nomPlan = (columns) => ({ sheets: [{ index: 0, use: true, headerRow: 0, columns: columns.map(([header, role], index) => ({ index, header, role })) }], nomKeys: [] });
+
+test('layoutForPlan : Nom renommé seulement s\'il porte encore son libellé d\'origine et sans doublon', () => {
+  assert.equal(layoutForPlan(DEFAULT_FICHE, nomPlan([['Domaine', 'nom'], ['Millésime', 'millesime']])).fiche.fields[0].label, 'Domaine');
+  const withDomaine = addCustomField(DEFAULT_FICHE, 'Domaine');
+  const kept = layoutForPlan(withDomaine, nomPlan([['Domaine', 'nom'], ['Millésime', 'millesime']])).fiche;
+  assert.equal(kept.fields[0].label, 'Nom / Domaine / Château');
+  assert.equal(kept.fields.filter((x) => x.label === 'Domaine').length, 1);
+  const chateau = renameField(DEFAULT_FICHE, 'nom', 'Château');
+  assert.equal(layoutForPlan(chateau, nomPlan([['Domaine', 'nom']])).fiche.fields[0].label, 'Château');
+  const both = layoutForPlan(DEFAULT_FICHE, nomPlan([['Domaine', 'nom'], ['domaine', 'custom']])).fiche;
+  assert.equal(both.fields.filter((x) => x.label.toLowerCase() === 'domaine').length, 1);
+});
+
+test('importPreview : la colonne du nom annonce le libellé qui sera vraiment utilisé', () => {
+  const sheets = [{ name: 'a', rows: [['Domaine', 'Millésime', 'Appellation'], ['A', '2015', 'Margaux']] }];
+  const col = (fiche) => importPreview({ sheets, plan: guessPlan(sheets), fiche }).columns.find((c) => c.source === 'Domaine').text;
+  assert.equal(col(DEFAULT_FICHE), '→ Domaine');
+  assert.equal(col(renameField(DEFAULT_FICHE, 'nom', 'Château')), '→ Château');
+  assert.equal(col(addCustomField(DEFAULT_FICHE, 'Domaine')), '→ Nom / Domaine / Château');
+});
+
+test('remapCatalogueChamps : les champs suivent leur nom d\'une fiche à l\'autre, sans toucher au reste', () => {
+  const from = addCustomField(addCustomField(addCustomField(DEFAULT_FICHE, 'Parcellaire'), 'Classement'), 'Format');
+  const to = addCustomField(addCustomField(DEFAULT_FICHE, 'CLASSEMENT'), 'Parcellaire');
+  const list = [
+    { id: 'a', nom: 'A', millesime: '2015', champs: { x1: 'Les Pucelles', x2: 'Premier cru', x3: 'Magnum' } },
+    { id: 'b', nom: 'B', champs: {} },
+    { id: 'c', nom: 'C', champs: { x9: 'orphelin' } },
+  ];
+  const before = JSON.stringify(list);
+  const out = remapCatalogueChamps(list, from, to);
+  assert.equal(JSON.stringify(list), before);
+  assert.deepEqual(out, [
+    { id: 'a', nom: 'A', millesime: '2015', champs: { x2: 'Les Pucelles', x1: 'Premier cru' } },
+    { id: 'b', nom: 'B', champs: {} },
+    { id: 'c', nom: 'C', champs: {} },
+  ]);
+  assert.deepEqual(remapCatalogueChamps(list, from, from), [list[0], list[1], { id: 'c', nom: 'C', champs: {} }]);
+  assert.deepEqual(remapCatalogueChamps(null, from, to), []);
+  assert.deepEqual(remapCatalogueChamps([{ id: 'd', nom: 'D', champs: 'abîmé' }], from, to), [{ id: 'd', nom: 'D', champs: {} }]);
+});
+
+test('restoredFiche : la fiche restaurée ne réutilise jamais une clé déjà donnée', () => {
+  const current = addCustomField(addCustomField(addCustomField(DEFAULT_FICHE, 'A'), 'B'), 'C');
+  const incoming = addCustomField(DEFAULT_FICHE, 'Cuvée');
+  const out = restoredFiche(current, incoming);
+  assert.deepEqual(out.fields, incoming.fields);
+  assert.equal(out.next, 4);
+  assert.equal(restoredFiche(DEFAULT_FICHE, { ...incoming, next: 9 }).next, 9);
+  assert.equal(restoredFiche(current, null), null);
 });
