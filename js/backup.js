@@ -1,5 +1,5 @@
-import { isValidId, realRecordCount, totalBottles, copiesToDrop, esc, DAY_MS, memoryFromBackup, ficheFromBackup, catalogueToKeep } from './lib.js';
-import { catalogueBackupPart, catalogueCount, replaceCatalogue } from './catalogue.js';
+import { isValidId, realRecordCount, totalBottles, copiesToDrop, esc, DAY_MS, memoryFromBackup, restoredFiche, catalogueToKeep, remapCatalogueChamps } from './lib.js';
+import { catalogueBackupPart, catalogueCount, getCatalogue, replaceCatalogue } from './catalogue.js';
 import { getFiche, saveFiche } from './fiche.js';
 import { getMemory, saveMemory } from './corrections.js';
 import { openCopies } from './db.js';
@@ -57,16 +57,24 @@ async function restoreData(d, what) {
 
     await ask('Bouteilles restaurées, mais pas les corrections retenues (stockage plein ou bloqué). L\'application va se recharger.', 'OK', 'Fermer');
   }
-  const layout = ficheFromBackup(d.fiche);
-  if (layout && !saveFiche(layout)) {
+  const previousFiche = getFiche(), layout = restoredFiche(previousFiche, d.fiche);
+  const ficheSaved = !!layout && saveFiche(layout);
+  if (layout && !ficheSaved) {
     console.warn('Disposition de la fiche non restaurée (stockage bloqué)');
     await ask('Bouteilles restaurées, mais pas la disposition de la fiche (stockage plein ou bloqué). L\'application va se recharger.', 'OK', 'Fermer');
   }
-  if (replacesCatalogue && !await replaceCatalogue(incoming)) {
+  const catalogueReplaced = !!replacesCatalogue && await replaceCatalogue(incoming);
+  const keptCatalogueFits = catalogueReplaced || !ficheSaved || await fitCatalogueToFiche(previousFiche, layout);
+  if ((replacesCatalogue && !catalogueReplaced) || !keptCatalogueFits) {
     console.warn('Catalogue de vins non restauré (stockage bloqué)');
     await ask('Vos bouteilles sont restaurées, mais pas votre catalogue de vins (stockage plein ou bloqué). L\'application va se recharger.', 'OK', 'Fermer');
   }
   location.reload();
+}
+
+async function fitCatalogueToFiche(previousFiche, layout) {
+  const kept = getCatalogue(), remapped = remapCatalogueChamps(kept, previousFiche, layout);
+  return JSON.stringify(remapped) === JSON.stringify(kept) || replaceCatalogue(remapped);
 }
 
 const KEEP_COPIES = 4;

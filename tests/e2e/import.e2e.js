@@ -5,7 +5,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { findChrome, launch, serve } from './navigateur.mjs';
 import { makeXlsx } from '../helpers/makeXlsx.js';
-import { DEFAULT_FICHE, addCustomField, catalogueId, importErrorMessage, importResultMessage, layoutAfterUndo, normalizeConfig, renameField, setNameField } from '../../js/lib.js';
+import { DEFAULT_FICHE, addCustomField, catalogueId, importErrorMessage, importResultMessage, layoutAfterUndo, normalizeConfig, renameField, restoredFiche, setNameField } from '../../js/lib.js';
 
 const HELPERS = `
   window.__until = async (cond, timeout = 20000) => { const t0 = Date.now(); for (;;) { const v = await cond(); if (v) return v; if (Date.now() - t0 > timeout) throw new Error('délai dépassé : ' + cond); await new Promise((r) => setTimeout(r, 30)); } };
@@ -289,7 +289,7 @@ describe('import Excel et catalogue (Chrome, format iPhone)', { skip }, () => {
       const c = await window.__confirm();
       return { consent: window.__bodies[0]?.consent, note: c.querySelector('.xl-note')?.textContent ?? '', added: [...c.querySelectorAll('.xl-col.new .xl-col-t b')].map((b) => b.textContent), off: [...c.querySelectorAll('.xl-col.off .xl-col-t b')].map((b) => b.textContent), tip: c.textContent.includes('Astuce'), bodies: window.__bodies };
     }, file, answer);
-    assert.equal(seen.consent, 'Pour comprendre votre fichier, les noms de colonnes et quelques lignes sont envoyés à Google.');
+    assert.equal(seen.consent, 'Pour comprendre votre fichier, les noms des feuilles, les noms de colonnes et quelques lignes sont envoyés à Google.');
     assert.equal(seen.note, '');
     assert.deepEqual(seen.added, ['Parcellaire']);
     assert.deepEqual(seen.off.sort(), ['Classement', 'Quantité']);
@@ -398,6 +398,27 @@ describe('import Excel et catalogue (Chrome, format iPhone)', { skip }, () => {
     assert.deepEqual((await allRecords()).map((b) => b.nom), ['Catalogue abîmé']);
   });
 
+  test('restaurer une ancienne sauvegarde après un import : les suggestions remplissent toujours les bons champs', async () => {
+    await setup();
+    await importOwner();
+    const oldFiche = addCustomField(DEFAULT_FICHE, 'Classement');
+    await restoreFile({ app: 'ma-cave', version: 2, config: CONFIG, bouteilles: [], fiche: oldFiche });
+    const fiche = await page.run(() => window.__fiche());
+    assert.deepEqual(fiche, restoredFiche(IMPORTED_FICHE, oldFiche));
+    assert.equal(fiche.next, 3, 'les clés x1 et x2 déjà données ne sont pas réutilisées');
+    const stored = await page.run(() => window.__catalogue());
+    assert.deepEqual(stored.find((e) => e.nom === 'Château Margaux').champs, { x1: 'Premier grand cru classé' });
+    assert.deepEqual(stored.find((e) => e.nom === 'Domaine Leflaive').champs, { x1: 'Premier cru' });
+    assert.equal(stored.length, 5);
+    const seen = await page.run(async () => {
+      const f = await window.__openNew();
+      const list = await window.__typeNom('chat marg');
+      document.querySelector('#suggest [data-sug="0"]').click();
+      return { list, x1: f.elements.champ_x1.value, x2: !!f.elements.champ_x2 };
+    });
+    assert.deepEqual(seen, { list: ['Château Margaux'], x1: 'Premier grand cru classé', x2: false });
+  });
+
   test('restauration chez quelqu\'un qui n\'a qu\'un catalogue : copie de sécurité avec le catalogue, puis « Revenir en arrière »', async () => {
     const mine = [entry({ nom: 'Château Margaux', millesime: '2015', couleur: 'rouge' }), entry({ nom: 'Domaine Leflaive', millesime: '2018', couleur: 'blanc' })];
     const theirs = [entry({ nom: 'Clos Rougeard', millesime: '2014', couleur: 'rouge' })];
@@ -447,8 +468,10 @@ describe('import Excel et catalogue (Chrome, format iPhone)', { skip }, () => {
     });
     assert.equal(seen.text, 'Vous avez déjà une liste de vos vins dans Excel ? Importer mon Excel');
     assert.equal(seen.clicks, 1);
-    assert.deepEqual(seen.flags, ['1', '1', '1']);
+    assert.deepEqual(seen.flags, ['1', '1', null], '« Nouveau » reste tant qu\'aucun fichier n\'est choisi');
     assert.equal(seen.closed, true, 'la bienvenue est fermée');
+    const chosen = await page.run(async (file) => { window.__feed('Ma cave.xlsx', file); await window.__confirm(); return localStorage.getItem('cave-excel-essai'); }, OWNER);
+    assert.equal(chosen, '1');
   });
 
   test('utilisateur existant : l\'annonce une seule fois, jamais avec le rappel de sauvegarde, qui vient à l\'ouverture suivante', async () => {
@@ -471,16 +494,23 @@ describe('import Excel et catalogue (Chrome, format iPhone)', { skip }, () => {
     assert.equal(await page.run(async () => { await window.__sleep(1200); return document.getElementById('dialog').hidden; }), true, 'ni annonce ni rappel ensuite');
   });
 
-  test('annonce : « Importer mon Excel » ouvre le choix du fichier ; pas d\'annonce avec un catalogue rempli', async () => {
+  test('annonce : « Importer mon Excel » ouvre « Mon catalogue », dont le bouton ouvre le choix du fichier ; pas d\'annonce avec un catalogue rempli', async () => {
     await setup({ ls: { 'cave-bienvenue': '1' }, bare: true });
     const seen = await page.run(async () => {
       window.__countClicks();
       const text = await window.__dialog('dialogOk');
-      await window.__until(() => window.__clicks === 1);
-      return { text, essai: localStorage.getItem('cave-excel-essai') };
+      const screen = await window.__until(() => document.getElementById('catalogueScreen'));
+      const first = screen.querySelector('.btns button');
+      const button = { act: first.dataset.act, text: first.textContent, primary: first.classList.contains('primary') };
+      const before = window.__clicks;
+      first.click();
+      return { text, button, before, after: window.__clicks, notice: localStorage.getItem('cave-excel-annonce'), essai: localStorage.getItem('cave-excel-essai') };
     });
     assert.match(seen.text, /^Nouveau : vous pouvez importer/);
-    assert.equal(seen.essai, '1');
+    assert.deepEqual(seen.button, { act: 'excel-start', text: 'Importer mon fichier Excel', primary: true });
+    assert.deepEqual([seen.before, seen.after], [0, 1], 'le choix du fichier ne s\'ouvre qu\'au toucher du bouton');
+    assert.equal(seen.notice, '1');
+    assert.equal(seen.essai, null);
 
     await setup({ ls: { 'cave-bienvenue': '1' }, bare: true, catalogue: [entry({ nom: 'Château Margaux', millesime: '2015', couleur: 'rouge' })] });
     assert.deepEqual(await page.run(async () => { await window.__sleep(1200); return [document.getElementById('dialog').hidden, localStorage.getItem('cave-excel-annonce')]; }), [true, null]);
@@ -511,13 +541,24 @@ describe('import Excel et catalogue (Chrome, format iPhone)', { skip }, () => {
       return { act: first.dataset.act, text: first.querySelector('.crow-t').firstChild.textContent.trim(), tag: first.querySelector('.crow-new')?.textContent, sub: first.querySelector('small').textContent };
     });
     assert.deepEqual(menu, { act: 'excel-start', text: 'Importer mon Excel', tag: 'Nouveau', sub: 'Vos vins déjà notés dans un tableau' });
+    const cancelled = await page.run(async () => {
+      window.__countClicks(); document.querySelector('#sheetBody [data-act="excel-start"]').click();
+      const M = await import('./js/menu.js'); M.showMenu();
+      return { clicks: window.__clicks, tag: !!document.querySelector('[data-act="excel-start"] .crow-new') };
+    });
+    assert.deepEqual(cancelled, { clicks: 1, tag: true }, 'un choix de fichier abandonné garde « Nouveau »');
+    await page.goto(`${web.url}/?debug`);
+    await page.run(async () => { const M = await import('./js/menu.js'); M.showMenu(); });
 
     const path = join(dir, 'Ma cave.xlsx'); writeFileSync(path, Buffer.from(OWNER, 'base64'));
+    await page.send('Page.bringToFront');
     await page.send('Page.setInterceptFileChooserDialog', { enabled: true });
+    const original = page.onMessage;
+    let timer;
     try {
-      const opened = new Promise((resolve) => {
-        const original = page.onMessage;
-        page.onMessage = function (data) { const m = JSON.parse(data); if (m.method === 'Page.fileChooserOpened') { page.onMessage = original; resolve(m.params); } return original.call(this, data); };
+      const opened = new Promise((resolve, reject) => {
+        timer = setTimeout(() => reject(new Error('le choix du fichier ne s\'est pas ouvert en 10 s après le toucher')), 10000);
+        page.onMessage = function (data) { const m = JSON.parse(data); if (m.method === 'Page.fileChooserOpened') resolve(m.params); return original.call(this, data); };
       });
       const box = await page.run(async () => {
         const b = document.querySelector('#sheetBody [data-act="excel-start"]'); b.scrollIntoView({ block: 'center' });
@@ -528,7 +569,7 @@ describe('import Excel et catalogue (Chrome, format iPhone)', { skip }, () => {
       await page.click(box.x, box.y);
       const chooser = await opened;
       await page.send('DOM.setFileInputFiles', { files: [path], backendNodeId: chooser.backendNodeId });
-    } finally { await page.send('Page.setInterceptFileChooserDialog', { enabled: false }); }
+    } finally { clearTimeout(timer); page.onMessage = original; await page.send('Page.setInterceptFileChooserDialog', { enabled: false }); }
     const seen = await page.run(async () => {
       const c = await window.__confirm(); const summary = c.querySelector('.xl-sum').textContent;
       document.querySelector('#excelConfirm [data-act="excel-cancel"]').click();

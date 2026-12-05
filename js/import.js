@@ -20,7 +20,6 @@ const UNAVAILABLE = 'Le catalogue n\'est pas disponible sur ce téléphone pour 
 export function startExcelImport() {
   if (!catalogueLoaded()) { showMessage('err', UNAVAILABLE, ''); return; }
   setFlag(EXCEL_NOTICE_KEY);
-  setFlag(EXCEL_TRIED_KEY);
   $('excelInput').click();
 }
 
@@ -49,32 +48,39 @@ $('excelInput').addEventListener('change', async (e) => {
   const file = e.target.files[0];
   e.target.value = '';
   if (!file) return;
+  setFlag(EXCEL_TRIED_KEY);
   const mine = { name: file.name, sheets: null, plan: null, refused: new Set(), aiNote: '', keyless: !getApiKey(), view: null, scroll: 0 };
   job = mine;
   openSheet(TITLE, busyHtml('Je lis votre fichier…'), true);
   try {
     mine.sheets = await readSheets(file);
-    if (job !== mine || !$('excelBusy')) return;
+    if (job !== mine || !$('excelBusy')) { release(mine); return; }
     await analyse(mine);
   } catch (err) {
     if (!(err instanceof SheetFileError)) console.warn(err);
-    if (job === mine) showMessage('err', importErrorMessage(err instanceof SheetFileError ? err.kind : 'format'), retryButton);
+    if (job === mine && $('excelBusy')) showMessage('err', importErrorMessage(err instanceof SheetFileError ? err.kind : 'format'), retryButton);
   }
 });
+
+function release(mine) {
+  if (job === mine) job = null;
+  mine.sheets = null;
+}
 
 async function analyse(mine) {
   const key = getApiKey();
   mine.keyless = !key;
   if (!key) { mine.plan = guessPlan(mine.sheets); showConfirm(); return; }
   openSheet(TITLE, busyHtml('Je regarde votre fichier…',
-    '<p class="help">Pour comprendre votre fichier, les noms de colonnes et quelques lignes sont envoyés à Google.</p><div class="btns"><button class="btn block" data-act="excel-noai">Sans l\'IA</button></div>'), true);
+    '<p class="help">Pour comprendre votre fichier, les noms des feuilles, les noms de colonnes et quelques lignes sont envoyés à Google.</p><div class="btns"><button class="btn block" data-act="excel-noai">Sans l\'IA</button></div>'), true);
   let plan = null, note = '';
   try {
     plan = await analyseStructure({ sheets: mine.sheets, apiKey: key });
   } catch (err) {
     note = scanErrorMessage(err, 'excel');
   }
-  if (job !== mine || mine.plan || !$('excelBusy')) return;
+  if (mine.plan) return;
+  if (job !== mine || !$('excelBusy')) { release(mine); return; }
   const guess = guessPlan(mine.sheets);
   mine.plan = plan ? withGuessedSheets(plan, guess) : guess;
   mine.aiNote = plan ? '' : note || scanErrorMessage(null, 'excel');
@@ -233,7 +239,7 @@ export function showCatalogue() {
     <p class="cave-sum">${esc(!catalogueLoaded() ? 'Catalogue indisponible' : n ? `${winesText(n)} dans le catalogue` : 'Le catalogue est vide')}</p>
     <p class="cave-note">Importez la liste de vos vins depuis un fichier Excel (.xlsx) ou CSV. Quand vous écrirez un nom dans une fiche, je vous proposerai ces vins pour la remplir plus vite. Aucune bouteille n'est ajoutée à la cave.</p>
     ${catalogueLoaded() ? '' : `<p class="cave-note warn">${esc(UNAVAILABLE)}</p>`}
-    <div class="btns">${catalogueLoaded() ? `<button type="button" class="btn block" data-act="excel-start">${n ? 'Importer un autre fichier' : 'Importer mon Excel'}</button>` : ''}
+    <div class="btns">${catalogueLoaded() ? `<button type="button" class="btn ${n ? '' : 'primary '}block" data-act="excel-start">${n ? 'Importer un autre fichier' : 'Importer mon fichier Excel'}</button>` : ''}
       ${n ? '<button type="button" class="btn block" data-act="excel-clear">Vider le catalogue</button>' : ''}
       <button type="button" class="btn block" data-act="settings">Retour aux réglages</button></div></div>`, true);
   $('sheet').classList.add('cave');

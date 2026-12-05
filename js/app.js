@@ -5,7 +5,7 @@ import { BACKUP_KEY, REMINDER_KEY, VERSION_KEY, copiesInfo, exportData, loadCopi
 import { DEV, UNDO_CONFIG_KEY, config, deleteRecord, persist, records, saveRecord, setStore, store, writeConfig } from './data.js';
 import { clearDemo, seedDemo, upgradeCases } from './demo.js';
 import './ficheditor.js';
-import { startExcelImport } from './import.js';
+import { showCatalogue } from './import.js';
 import './layout.js';
 import { showWelcome } from './menu.js';
 import { applyVisibility, camera, frame, hero, heroAnim, last, rebuildBottles, view } from './scene.js';
@@ -18,7 +18,7 @@ if (new URLSearchParams(location.search).has('debug')) window.__cave = { tapSlot
 function announceExcel() {
   choose('Nouveau : vous pouvez importer votre liste de vins depuis Excel. Elle servira à remplir vos fiches plus vite.', { ok: 'Importer mon Excel', cancel: 'Plus tard' }).then((answer) => {
     setFlag(EXCEL_NOTICE_KEY);
-    if (answer === 'ok') startExcelImport();
+    if (answer === 'ok') showCatalogue();
     else toast('Vous le retrouverez dans le menu, « Mes données »');
   });
 }
