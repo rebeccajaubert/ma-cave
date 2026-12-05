@@ -5,7 +5,7 @@ import { addToCatalogue, catalogueCount, catalogueLoaded, clearCatalogue, getCat
 import { getFiche, saveFiche } from './fiche.js';
 import { closeSheet, openSheet } from './sheet.js';
 import { offerUndoAction } from './undo.js';
-import { $, EXCEL_NOTICE_KEY, WELCOME_KEY, ask, setFlag, toast } from './util.js';
+import { $, EXCEL_NOTICE_KEY, EXCEL_TRIED_KEY, WELCOME_KEY, ask, setFlag, toast } from './util.js';
 
 const { Uint8Array: Bytes } = globalThis;
 const TITLE = 'Importer mon fichier';
@@ -20,6 +20,7 @@ const UNAVAILABLE = 'Le catalogue n\'est pas disponible sur ce téléphone pour 
 export function startExcelImport() {
   if (!catalogueLoaded()) { showMessage('err', UNAVAILABLE, ''); return; }
   setFlag(EXCEL_NOTICE_KEY);
+  setFlag(EXCEL_TRIED_KEY);
   $('excelInput').click();
 }
 

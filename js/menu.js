@@ -11,7 +11,7 @@ import { inRack, last, racks, rk, showRack } from './scene.js';
 import { groupRows, rowHtml, sortBottles } from './search.js';
 import { closeSheet, lastSlot, openSheet, refresh } from './sheet.js';
 import { offerUndo } from './undo.js';
-import { $, APP_VERSION, EXCEL_NOTICE_KEY, ask, choose, hasFlag, toast } from './util.js';
+import { $, APP_VERSION, EXCEL_TRIED_KEY, ask, choose, hasFlag, toast } from './util.js';
 
 $('menuBtn').onclick = showMenu;
 const ICONS = {
@@ -38,7 +38,7 @@ export function showMenu() {
     ${isShown('apogee') ? caveRow('soon', 'glass', 'À boire bientôt') : ''}
     ${caveRow('config', 'grid', 'Rangement de la cave')}
     <div class="cave-sec">Mes données</div>
-    ${caveRow('excel-start', 'book', `Importer mon Excel${!catalogueCount() && !hasFlag(EXCEL_NOTICE_KEY) ? ' <span class="crow-new">Nouveau</span>' : ''}`, 'Vos vins déjà notés dans un tableau')}
+    ${caveRow('excel-start', 'book', `Importer mon Excel${!catalogueCount() && !hasFlag(EXCEL_TRIED_KEY) ? ' <span class="crow-new">Nouveau</span>' : ''}`, 'Vos vins déjà notés dans un tableau')}
     ${caveRow('export', 'shield', 'Sauvegarder mes données', `Dernière sauvegarde : ${lastBackupText()}`)}
     ${storageProtected === false ? `<p class="cave-note warn">${storageLine()}</p>` : ''}
     ${caveRow('settings', 'sliders', 'Réglages')}

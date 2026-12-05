@@ -730,13 +730,13 @@ test('layoutAfterUndo : fiche d\'avant, sans réutiliser une clé de champ déj�
 });
 
 test('announcementDue : seulement pour qui a déjà l\'app, n\'a pas vu l\'annonce, sans catalogue', () => {
-  assert.equal(announcementDue({ welcomed: false, seen: false, hasCatalogue: false }), false);
-  assert.equal(announcementDue({ welcomed: true, seen: false, hasCatalogue: false }), true);
-  assert.equal(announcementDue({ welcomed: true, seen: true, hasCatalogue: false }), false);
-  assert.equal(announcementDue({ welcomed: true, seen: false, hasCatalogue: true }), false);
+  assert.equal(announcementDue({ welcomed: false, seen: false, hasCatalogue: false, loaded: true }), false);
+  assert.equal(announcementDue({ welcomed: true, seen: false, hasCatalogue: false, loaded: true }), true);
+  assert.equal(announcementDue({ welcomed: true, seen: true, hasCatalogue: false, loaded: true }), false);
+  assert.equal(announcementDue({ welcomed: true, seen: false, hasCatalogue: true, loaded: true }), false);
 });
 
-test('announcementDue : jamais quand le catalogue n\'a pas pu être chargé (import impossible)', () => {
+test('announcementDue : jamais quand le catalogue n\'a pas pu être chargé, ou sans l\'information', () => {
   assert.equal(announcementDue({ welcomed: true, seen: false, hasCatalogue: false, loaded: false }), false);
-  assert.equal(announcementDue({ welcomed: true, seen: false, hasCatalogue: false, loaded: true }), true);
+  assert.equal(announcementDue({ welcomed: true, seen: false, hasCatalogue: false }), false);
 });
