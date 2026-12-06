@@ -3,7 +3,7 @@
 Format inspiré de [Keep a Changelog](https://keepachangelog.com/fr/1.1.0/), versionnement [sémantique](https://semver.org/lang/fr/) :
 `MAJEUR.MINEUR.CORRECTIF`. Le numéro de version est défini dans `version.js` (voir README, « Publier une version »).
 
-## [Non publié]
+## [1.2.0] - 2026-12-06
 
 ### Ajouté
 - **Ma fiche** (menu → *Réglages* → *Ma fiche*) : chacun choisit sa fiche. On peut **cacher** ou **afficher** un champ, le **renommer**, changer l'**ordre** (▲ ▼), **ajouter ses propres champs** (par exemple « Cuvée », 12 au plus), choisir les champs qui **s'ajoutent au nom affiché** (« Pommard – Les Charmots ») et **revenir à la fiche d'origine** (les champs ajoutés sont alors cachés, pas effacés : on peut les réafficher). Deux champs ne peuvent pas porter le même nom. Nom et Couleur restent toujours là.
