@@ -213,10 +213,16 @@ describe('fiche modulable (Chrome, format iPhone)', { skip }, () => {
     const renamed = renameField(added, 'nom', 'Domaine');
     assert.deepEqual(await storedFiche(), renamed);
 
+    await page.send('Page.bringToFront');
     const box = await act(async (sel) => {
-      const i = document.querySelector(`${sel} [data-label]`); i.scrollIntoView({ block: 'center' }); i.focus(); i.value = '';
-      let last = '';
-      const r = await window.__until(async () => { await new Promise((res) => setTimeout(res, 50)); const b = i.getBoundingClientRect(), s = `${b.left},${b.top}`; const same = s === last; last = s; return same && document.elementFromPoint(b.left + b.width / 2, b.top + b.height / 2) === i && b; });
+      let node = null, last = '';
+      const r = await window.__until(async () => {
+        await new Promise((res) => setTimeout(res, 50));
+        const i = document.querySelector(`${sel} [data-label]`); i.scrollIntoView({ block: 'center', behavior: 'instant' }); i.focus(); i.value = '';
+        const b = i.getBoundingClientRect(), s = `${b.left},${b.top}`;
+        const settled = i === node && s === last && document.getAnimations().length === 0; node = i; last = s;
+        return settled && document.activeElement === i && document.elementFromPoint(b.left + b.width / 2, b.top + b.height / 2) === i && b;
+      });
       return { x: r.left + r.width / 2, y: r.top + r.height / 2 };
     }, row('region'));
     await page.click(box.x, box.y);

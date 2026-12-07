@@ -561,9 +561,10 @@ describe('import Excel et catalogue (Chrome, format iPhone)', { skip }, () => {
         page.onMessage = function (data) { const m = JSON.parse(data); if (m.method === 'Page.fileChooserOpened') resolve(m.params); return original.call(this, data); };
       });
       const box = await page.run(async () => {
-        const b = document.querySelector('#sheetBody [data-act="excel-start"]'); b.scrollIntoView({ block: 'center' });
+        await window.__until(async () => (await import('./js/catalogue.js')).catalogueLoaded());
+        const b = document.querySelector('#sheetBody [data-act="excel-start"]'); b.scrollIntoView({ block: 'center', behavior: 'instant' });
         let last = '';
-        const r = await window.__until(async () => { await window.__sleep(50); const x = b.getBoundingClientRect(), s = `${x.left},${x.top}`; const same = s === last; last = s; return same && document.elementFromPoint(x.left + x.width / 2, x.top + x.height / 2)?.closest('button') === b && x; });
+        const r = await window.__until(async () => { await window.__sleep(50); const x = b.getBoundingClientRect(), s = `${x.left},${x.top}`; const same = s === last; last = s; return same && document.getAnimations().length === 0 && document.elementFromPoint(x.left + x.width / 2, x.top + x.height / 2)?.closest('button') === b && x; });
         return { x: r.left + r.width / 2, y: r.top + r.height / 2 };
       });
       await page.click(box.x, box.y);
