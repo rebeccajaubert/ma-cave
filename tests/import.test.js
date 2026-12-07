@@ -582,12 +582,14 @@ test('importErrorMessage : un message simple par sorte d\'erreur', () => {
 test('winesText, importSummary, importDoneMessage : textes exacts', () => {
   assert.deepEqual([0, 1, 2].map(winesText), ['aucun vin', '1 vin', '2 vins']);
   const one = { sheets: [{ use: true }, { use: false }] }, two = { sheets: [{ use: true }, { use: true }] };
-  assert.equal(importSummary(one, { count: 99, skipped: 12 }), '99 vins trouvés, 12 lignes ignorées.');
-  assert.equal(importSummary(two, { count: 1, skipped: 1 }), '1 vin trouvé dans 2 feuilles, 1 ligne ignorée.');
+  assert.equal(importSummary(one, { count: 99, skipped: 12 }), '99 vins trouvés. 12 lignes ignorées, sans nom de vin (lignes vides, titres, frais, totaux).');
+  assert.equal(importSummary(two, { count: 1, skipped: 1 }), '1 vin trouvé dans 2 feuilles. 1 ligne ignorée, sans nom de vin (lignes vides, titres, frais, totaux).');
   assert.equal(importSummary(one, { count: 5, skipped: 0, known: 2 }), '5 vins trouvés. 2 sont déjà dans votre catalogue.');
   assert.equal(importSummary(one, { count: 5, skipped: 0, known: 1 }), '5 vins trouvés. 1 est déjà dans votre catalogue.');
   assert.equal(importSummary(one, { count: 5, skipped: 0, known: 5 }), '5 vins trouvés. Ils sont tous déjà dans votre catalogue.');
   assert.equal(importSummary(one, { count: 0, skipped: 4 }), 'Je n\'ai trouvé aucun vin à importer.');
+  assert.equal(importSummary(one, { count: 138, skipped: 25, merged: 277 }), '138 vins trouvés. 277 lignes regroupées avec d\'autres : le même vin revenait plusieurs fois. 25 lignes ignorées, sans nom de vin (lignes vides, titres, frais, totaux).');
+  assert.equal(importSummary(one, { count: 2, merged: 1 }), '2 vins trouvés. 1 ligne regroupée avec une autre : le même vin revenait plusieurs fois.');
   assert.equal(importSummary(null, null), 'Je n\'ai trouvé aucun vin à importer.');
   assert.equal(importDoneMessage(99), '99 vins ajoutés à votre catalogue.');
   assert.equal(importDoneMessage(1, 0), '1 vin ajouté à votre catalogue.');
@@ -659,7 +661,7 @@ test('importPreview : résumé, feuilles, colonnes et fiche calculés ensemble',
   const p = importPreview({ sheets: SHEETS, plan, fiche: DEFAULT_FICHE, importId: 'i1', now: 5 });
   assert.equal(p.wines.length, 5);
   assert.equal(p.skipped, 3);
-  assert.equal(p.summary, '5 vins trouvés dans 2 feuilles, 3 lignes ignorées.');
+  assert.equal(p.summary, '5 vins trouvés dans 2 feuilles. 1 ligne regroupée avec une autre : le même vin revenait plusieurs fois. 3 lignes ignorées, sans nom de vin (lignes vides, titres, frais, totaux).');
   assert.deepEqual(p.perSheet, [4, 2, 0, 1]);
   assert.equal(p.nameRule, 'Nom affiché : Domaine – Parcellaire');
   assert.equal(p.layoutChanged, true);
