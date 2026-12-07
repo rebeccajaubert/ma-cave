@@ -146,7 +146,7 @@ describe('import Excel et catalogue (Chrome, format iPhone)', { skip }, () => {
       };
     }, OWNER);
     assert.equal(screen.title, 'Voici ce que j\'ai compris');
-    assert.equal(screen.summary, '5 vins trouvés dans 2 feuilles, 2 lignes ignorées.');
+    assert.equal(screen.summary, '5 vins trouvés dans 2 feuilles. 1 ligne regroupée avec une autre : le même vin revenait plusieurs fois. 2 lignes ignorées, sans nom de vin (lignes vides, titres, frais, totaux).');
     assert.deepEqual(screen.sheets, [['Cave', true, '3 vins'], ['Achats 2024', true, '3 vins'], ['Factures', false, 'aucun vin reconnu']]);
     assert.deepEqual(screen.added, ['Parcellaire → nouveau champ « Parcellaire »', 'Classement → nouveau champ « Classement »']);
     assert.deepEqual(screen.off, ['Quantité']);
@@ -213,7 +213,7 @@ describe('import Excel et catalogue (Chrome, format iPhone)', { skip }, () => {
       const summary = document.querySelector('#excelConfirm .xl-sum').textContent;
       window.__importNow(); return { summary, message: await window.__message() };
     }, OWNER);
-    assert.equal(second.summary, '5 vins trouvés dans 2 feuilles, 2 lignes ignorées. Ils sont tous déjà dans votre catalogue.');
+    assert.equal(second.summary, '5 vins trouvés dans 2 feuilles. 1 ligne regroupée avec une autre : le même vin revenait plusieurs fois. 2 lignes ignorées, sans nom de vin (lignes vides, titres, frais, totaux). Ils sont tous déjà dans votre catalogue.');
     assert.equal(second.message, 'Ces vins sont déjà dans votre catalogue.');
     assert.deepEqual(await catalogueIds(), ids);
     assert.deepEqual(await page.run(() => window.__fiche()), fiche);
@@ -330,7 +330,7 @@ describe('import Excel et catalogue (Chrome, format iPhone)', { skip }, () => {
       const c = await window.__confirm();
       return { note: c.querySelector('.xl-note')?.textContent ?? '', summary: c.querySelector('.xl-sum').textContent };
     }, OWNER);
-    assert.deepEqual(skipped, { note: '', summary: '5 vins trouvés dans 2 feuilles, 2 lignes ignorées.' });
+    assert.deepEqual(skipped, { note: '', summary: '5 vins trouvés dans 2 feuilles. 1 ligne regroupée avec une autre : le même vin revenait plusieurs fois. 2 lignes ignorées, sans nom de vin (lignes vides, titres, frais, totaux).' });
   });
 
   test('fichiers impossibles à lire : un message en français pour chacun, le catalogue n\'est pas touché ; un CSV « ; » en windows-1252 s\'importe', async () => {
@@ -577,7 +577,7 @@ describe('import Excel et catalogue (Chrome, format iPhone)', { skip }, () => {
       const M = await import('./js/menu.js'); M.showMenu();
       return { summary, tag: !!document.querySelector('[data-act="excel-start"] .crow-new'), essai: localStorage.getItem('cave-excel-essai') };
     });
-    assert.deepEqual(seen, { summary: '5 vins trouvés dans 2 feuilles, 2 lignes ignorées.', tag: false, essai: '1' });
+    assert.deepEqual(seen, { summary: '5 vins trouvés dans 2 feuilles. 1 ligne regroupée avec une autre : le même vin revenait plusieurs fois. 2 lignes ignorées, sans nom de vin (lignes vides, titres, frais, totaux).', tag: false, essai: '1' });
   });
 
   test('« Mon catalogue » : « Vider le catalogue » demande, vide, et « Annuler » le remet', async () => {

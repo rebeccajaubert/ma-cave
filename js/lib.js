@@ -1638,13 +1638,14 @@ export function importErrorMessage(kind) {
 }
 
 export function importSummary(plan, result) {
-  const n = result?.count || 0, skipped = result?.skipped || 0, known = result?.known || 0;
+  const n = result?.count || 0, skipped = result?.skipped || 0, merged = result?.merged || 0, known = result?.known || 0;
   if (!n) return 'Je n\'ai trouvé aucun vin à importer.';
   const sheets = (plan?.sheets || []).filter((s) => s.use).length;
   const where = sheets > 1 ? ` dans ${sheets} feuilles` : '';
-  const ignored = skipped ? `, ${plural(skipped, 'ligne ignorée', 'lignes ignorées')}` : '';
+  const regrouped = merged ? ` ${plural(merged, 'ligne regroupée avec une autre', 'lignes regroupées avec d\'autres')} : le même vin revenait plusieurs fois.` : '';
+  const ignored = skipped ? ` ${plural(skipped, 'ligne ignorée', 'lignes ignorées')}, sans nom de vin (lignes vides, titres, frais, totaux).` : '';
   const already = !known ? '' : known >= n ? ' Ils sont tous déjà dans votre catalogue.' : ` ${known} ${known > 1 ? 'sont' : 'est'} déjà dans votre catalogue.`;
-  return `${plural(n, 'vin trouvé', 'vins trouvés')}${where}${ignored}.${already}`;
+  return `${plural(n, 'vin trouvé', 'vins trouvés')}${where}.${regrouped}${ignored}${already}`;
 }
 
 export function importDoneMessage(added, dropped = 0) {
@@ -1751,7 +1752,7 @@ export function importPreview({ sheets, plan, refused = [], fiche, catalogueIds 
     plan: effective, fiche: layout, keys, wines, skipped, records, fresh,
     perSheet: effective.sheets.map((s) => sheetCount(sheets, s, effective.nomKeys)),
     columns,
-    summary: importSummary(effective, { count: wines.length, skipped, known: already }),
+    summary: importSummary(effective, { count: wines.length, skipped, merged: rows.length - wines.length, known: already }),
     nameRule: nameRuleText(layout),
     preview: previewLines(wines, layout, keys),
     layoutChanged: JSON.stringify(layout) !== JSON.stringify(before),

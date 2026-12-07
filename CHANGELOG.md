@@ -3,6 +3,11 @@
 Format inspiré de [Keep a Changelog](https://keepachangelog.com/fr/1.1.0/), versionnement [sémantique](https://semver.org/lang/fr/) :
 `MAJEUR.MINEUR.CORRECTIF`. Le numéro de version est défini dans `version.js` (voir README, « Publier une version »).
 
+## [Non publié]
+
+### Modifié
+- **Import Excel** : l'écran « Voici ce que j'ai compris » explique maintenant les lignes qui ne deviennent pas un vin : les lignes **regroupées** (le même vin figure plusieurs fois, par exemple dans l'inventaire et dans les achats) et les lignes **ignorées** car sans nom de vin (lignes vides, titres, frais de port, totaux).
+
 ## [1.2.0] - 2026-12-06
 
 ### Ajouté
