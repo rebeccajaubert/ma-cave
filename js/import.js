@@ -1,7 +1,7 @@
-import { MAX_CUSTOM, canInflate, columnSamples, esc, guessPlan, importErrorMessage, importPreview, importResultMessage, inflateRaw, layoutAfterUndo, rolePickerOptions, setColumnRole, winesText, withGuessedSheets } from './lib.js';
+import { MAX_CUSTOM, canInflate, columnSamples, esc, guessPlan, hasStockInfo, importErrorMessage, importPreview, importResultMessage, inflateRaw, layoutAfterUndo, rolePickerOptions, setColumnRole, winesText, withGuessedSheets } from './lib.js';
 import { MAX_FILE, SheetFileError, readSpreadsheet } from './xlsx.js';
 import { analyseStructure, getApiKey, scanErrorMessage } from './scan.js';
-import { addToCatalogue, catalogueCount, catalogueLoaded, clearCatalogue, getCatalogue, removeFromCatalogue, replaceCatalogue } from './catalogue.js';
+import { addToCatalogue, catalogueCount, catalogueLoaded, clearCatalogue, getCatalogue, removeFromCatalogue, replaceCatalogue, updateCatalogue } from './catalogue.js';
 import { getFiche, saveFiche } from './fiche.js';
 import { closeSheet, openSheet } from './sheet.js';
 import { offerUndoAction } from './undo.js';
@@ -42,7 +42,8 @@ function showMessage(kind, text, buttons) {
 }
 
 const retryButton = '<button class="btn primary block" data-act="excel-start">Choisir un autre fichier</button>';
-const catalogueButton = '<button class="btn primary block" data-act="catalogue">Voir mon catalogue</button>';
+const catalogueButton = '<button class="btn block" data-act="catalogue">Voir mon catalogue</button>';
+const inventoryButton = '<button class="btn primary block" data-act="stock">Ouvrir mon inventaire</button>';
 
 $('excelInput').addEventListener('change', async (e) => {
   const file = e.target.files[0];
@@ -116,7 +117,7 @@ function previewRow(p) {
   return `<div class="row"><span class="main"><div class="n">${esc(p.title)}</div>${p.detail ? `<div class="s">${esc(p.detail)}</div>` : ''}</span></div>`;
 }
 
-const IMPORTED = ['standard', 'new', 'existing'];
+const IMPORTED = ['standard', 'new', 'existing', 'stock', 'extra'];
 
 function confirmHtml() {
   const v = job.view, count = v.wines.length;
@@ -130,7 +131,7 @@ function confirmHtml() {
     ${count ? `<h3>Par exemple</h3>
     <div class="list xl-preview">${v.preview.map(previewRow).join('')}</div>
     <p class="xl-name">${esc(v.nameRule)}</p>` : '<p class="scan err">Je n\'ai trouvé aucun vin. Cochez une feuille, ou touchez « Changer » pour indiquer la colonne du nom du vin.</p>'}
-    <p class="help">Les quantités ne sont pas importées : le catalogue sert à remplir vos fiches plus vite. Vos bouteilles, vous les rangez vous-même dans la cave.</p>
+    <p class="help">Le nombre de bouteilles et toutes les autres colonnes sont gardés dans « Mon inventaire », et le catalogue remplit vos fiches plus vite. Vos bouteilles, vous les rangez vous-même dans la cave.</p>
     ${buttons}
     <h3>Les feuilles du fichier</h3>
     <div class="list xl-list">${job.sheets.map((s, i) => sheetRow(s, i, !!v.plan.sheets[i]?.use, v.perSheet[i])).join('')}</div>
@@ -196,7 +197,7 @@ async function runImport() {
   const v = importPreview({ sheets: job.sheets, plan: job.plan, refused: job.refused, fiche: getFiche(), catalogueIds: getCatalogue().map((e) => e.id), importId: `excel-${Date.now()}`, now: Date.now() });
   if (!v.records.length) return;
   if (!catalogueLoaded()) { showMessage('err', `Le catalogue n'a pas pu être ouvert sur cet appareil : ${NOTHING_IMPORTED} Fermez l'application puis rouvrez-la.`, ''); return; }
-  if (!v.fresh) { showMessage('ok', ALREADY, catalogueButton); return; }
+  if (!v.fresh && !v.records.some(hasStockInfo)) { showMessage('ok', ALREADY, catalogueButton); return; }
   importing = true;
   for (const btn of $('sheetBody').querySelectorAll('[data-act="excel-import"]')) { btn.disabled = true; btn.textContent = 'Import en cours…'; }
   try {
@@ -217,19 +218,31 @@ async function saveImport(v) {
   if (!res) { putBack(); showMessage('err', `Le catalogue n'a pas pu être enregistré (stockage plein ou bloqué) : ${NOTHING_IMPORTED}`, ''); return; }
   const after = new Set(getCatalogue().map((e) => e.id));
   const added = fresh.filter((id) => after.has(id));
+  if (!fresh.length && res.enriched) { showRefreshed(res, v, undoLayout); return; }
   if (!fresh.length) { putBack(); showMessage('ok', ALREADY, catalogueButton); return; }
   const result = importResultMessage(fresh.length, added.length);
   if (result.full) { putBack(); showMessage('err', result.text, catalogueButton); return; }
   job = null;
   const message = result.text;
   showMessage('ok', message, `${v.layoutChanged ? '<p class="help">Les colonnes choisies sont maintenant des champs de votre fiche (menu, « Réglages », « Ma fiche »).</p>' : ''}
-    <p class="help">Quand vous écrirez un nom dans une fiche, je vous proposerai ces vins pour la remplir plus vite.</p>${catalogueButton}`);
+    <p class="help">Quand vous écrirez un nom dans une fiche, je vous proposerai ces vins pour la remplir plus vite.</p>${inventoryButton}${catalogueButton}`);
   toast(message);
   offerUndoAction(`Import : ${winesText(added.length)}`, async () => {
     if (!await removeFromCatalogue(added)) { toast('Annulation impossible : le catalogue n\'a pas pu être modifié'); return; }
     undoLayout();
     toast('Import annulé');
     if ($('catalogueScreen')) showCatalogue();
+  });
+}
+
+function showRefreshed(res, v, undoLayout) {
+  const message = `${winesText(res.enriched)} mis à jour avec le nombre de bouteilles et les autres informations de votre fichier.`;
+  showMessage('ok', message, `${inventoryButton}${catalogueButton}`);
+  toast(message);
+  offerUndoAction(`Import : ${winesText(res.enriched)} mis à jour`, async () => {
+    if (!await updateCatalogue(res.previous)) { toast('Annulation impossible : le catalogue n\'a pas pu être modifié'); return; }
+    undoLayout();
+    toast('Import annulé');
   });
 }
 
@@ -240,6 +253,7 @@ export function showCatalogue() {
     <p class="cave-note">Importez la liste de vos vins depuis un fichier Excel (.xlsx) ou CSV. Quand vous écrirez un nom dans une fiche, je vous proposerai ces vins pour la remplir plus vite. Aucune bouteille n'est ajoutée à la cave.</p>
     ${catalogueLoaded() ? '' : `<p class="cave-note warn">${esc(UNAVAILABLE)}</p>`}
     <div class="btns">${catalogueLoaded() ? `<button type="button" class="btn ${n ? '' : 'primary '}block" data-act="excel-start">${n ? 'Importer un autre fichier' : 'Importer mon fichier Excel'}</button>` : ''}
+      ${n ? '<button type="button" class="btn primary block" data-act="stock">Ouvrir mon inventaire</button>' : ''}
       ${n ? '<button type="button" class="btn block" data-act="excel-clear">Vider le catalogue</button>' : ''}
       <button type="button" class="btn block" data-act="settings">Retour aux réglages</button></div></div>`, true);
   $('sheet').classList.add('cave');

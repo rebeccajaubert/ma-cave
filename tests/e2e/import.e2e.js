@@ -60,7 +60,7 @@ const IMPORTED_FICHE = setNameField(addCustomField(addCustomField(renameField(DE
 const OWNER_WINES = ['Château d\'Yquem', 'Château Lynch-Bages', 'Château Margaux', 'Domaine de la Janasse', 'Domaine Leflaive'];
 
 const entry = (fields) => {
-  const e = { nom: '', couleur: '', millesime: '', apogee: '', appellation: '', region: '', cepage: '', prix: '', note: '', commentaire: '', champs: {}, source: 'excel', importId: 'excel-1', ajout: 1, ...fields };
+  const e = { nom: '', couleur: '', millesime: '', apogee: '', appellation: '', region: '', cepage: '', prix: '', note: '', commentaire: '', champs: {}, quantite: '', extras: [], source: 'excel', importId: 'excel-1', ajout: 1, ...fields };
   return { ...e, id: catalogueId(e) };
 };
 const FIRST = ['Clos', 'Domaine', 'Château', 'Mas', 'Maison'], SECOND = ['Bel', 'Haut', 'Grand', 'Petit', 'Vieux', 'Saint', 'Beau', 'Mont'];
@@ -149,7 +149,7 @@ describe('import Excel et catalogue (Chrome, format iPhone)', { skip }, () => {
     assert.equal(screen.summary, '5 vins trouvés dans 2 feuilles. 1 ligne regroupée avec une autre : le même vin revenait plusieurs fois. 2 lignes ignorées, sans nom de vin (lignes vides, titres, frais, totaux).');
     assert.deepEqual(screen.sheets, [['Cave', true, '3 vins'], ['Achats 2024', true, '3 vins'], ['Factures', false, 'aucun vin reconnu']]);
     assert.deepEqual(screen.added, ['Parcellaire → nouveau champ « Parcellaire »', 'Classement → nouveau champ « Classement »']);
-    assert.deepEqual(screen.off, ['Quantité']);
+    assert.deepEqual(screen.off, []);
     assert.equal(screen.name, 'Nom affiché : Domaine – Parcellaire');
     assert.deepEqual(screen.preview, ['Château Margaux', 'Domaine Leflaive – Les Pucelles', 'Château Lynch-Bages']);
     assert.equal(screen.importButtons, 2);
@@ -169,7 +169,7 @@ describe('import Excel et catalogue (Chrome, format iPhone)', { skip }, () => {
     const stored = await page.run(() => window.__catalogue());
     assert.deepEqual(stored.map((e) => e.nom).sort(), [...OWNER_WINES].sort());
     const margaux = stored.find((e) => e.nom === 'Château Margaux');
-    assert.deepEqual({ ...margaux, importId: '', ajout: 0 }, { id: margaux.id, nom: 'Château Margaux', couleur: 'rouge', millesime: '2015', apogee: '2045', appellation: 'Margaux', region: 'Bordeaux', cepage: '', prix: '450', note: '', commentaire: '', champs: { x2: 'Premier grand cru classé' }, source: 'excel', importId: '', ajout: 0 });
+    assert.deepEqual({ ...margaux, importId: '', ajout: 0 }, { id: margaux.id, nom: 'Château Margaux', couleur: 'rouge', millesime: '2015', apogee: '2045', appellation: 'Margaux', region: 'Bordeaux', cepage: '', prix: '450', note: '', commentaire: '', champs: { x2: 'Premier grand cru classé' }, quantite: '', extras: [{ label: 'Cave · Quantité', valeur: '3' }, { label: 'Achats 2024 · Quantité', valeur: '1' }], source: 'excel', importId: '', ajout: 0 });
     assert.deepEqual(stored.find((e) => e.nom === 'Domaine Leflaive').champs, { x1: 'Les Pucelles', x2: 'Premier cru' });
     assert.equal(stored.find((e) => e.nom === 'Château d\'Yquem').couleur, 'liquoreux');
     assert.equal(stored.find((e) => e.nom === 'Domaine de la Janasse').region, 'Vallée du Rhône');
@@ -292,7 +292,7 @@ describe('import Excel et catalogue (Chrome, format iPhone)', { skip }, () => {
     assert.equal(seen.consent, 'Pour comprendre votre fichier, les noms des feuilles, les noms de colonnes et quelques lignes sont envoyés à Google.');
     assert.equal(seen.note, '');
     assert.deepEqual(seen.added, ['Parcellaire']);
-    assert.deepEqual(seen.off.sort(), ['Classement', 'Quantité']);
+    assert.deepEqual(seen.off.sort(), ['Classement']);
     assert.equal(seen.tip, false);
     assert.equal(seen.bodies.length, 1);
     assert.match(seen.bodies[0].url, /^https:\/\/generativelanguage\.googleapis\.com\//);
@@ -652,5 +652,36 @@ describe('import Excel et catalogue (Chrome, format iPhone)', { skip }, () => {
     assert.ok(seen.cold < 100, `première recherche : ${seen.cold} ms`);
     assert.ok(Math.max(...seen.times) < 100, seen.times.join(', '));
     assert.equal(seen.list[0], 'Château Margaux');
+  });
+  test('« Mon inventaire » : liste, recherche, fiche en lecture, nombre de bouteilles modifiable et gardé', async () => {
+    await setup({ catalogue: [
+      entry({ nom: 'Château Margaux', millesime: '2015', couleur: 'rouge', region: 'Bordeaux', quantite: '6', extras: [{ label: 'Stock 31/12/2025', valeur: '8' }, { label: 'Achats 2026', valeur: '0' }] }),
+      entry({ nom: 'Domaine Leflaive', millesime: '2020', couleur: 'blanc', region: 'Bourgogne', quantite: '', extras: [] }),
+    ] });
+    const seen = await page.run(async () => {
+      const I = await import('./js/inventaire.js'); I.showStock();
+      const rows = () => [...document.querySelectorAll('#stockList .row')].map((r) => r.textContent.replace(/\s+/g, ' ').trim());
+      const first = { sum: document.getElementById('stockSum').textContent, rows: rows() };
+      const search = document.getElementById('stockSearch'); search.value = 'bourgogne'; search.dispatchEvent(new Event('input', { bubbles: true }));
+      const found = rows();
+      search.value = ''; search.dispatchEvent(new Event('input', { bubbles: true }));
+      [...document.querySelectorAll('#stockList .row')].find((r) => r.textContent.includes('Margaux')).click();
+      const detail = document.getElementById('stockDetail').textContent.replace(/\s+/g, ' ');
+      document.querySelector('[data-act="stock-plus"]').click();
+      await window.__until(() => document.querySelector('.stock-n b').textContent === '7');
+      document.querySelector('[data-act="stock-minus"]').click();
+      await window.__until(() => document.querySelector('.stock-n b').textContent === '6');
+      document.querySelector('[data-act="stock-minus"]').click();
+      await window.__until(() => document.querySelector('.stock-n b').textContent === '5');
+      return { first, found, detail, stored: (await window.__catalogue()).map((e) => [e.nom, e.quantite]) };
+    });
+    assert.match(seen.first.sum, /2 vins · 6 bouteilles · nombre inconnu pour 1 vin/);
+    assert.equal(seen.first.rows.length, 2);
+    assert.match(seen.first.rows[0], /Château Margaux.*×6/);
+    assert.match(seen.first.rows[1], /Leflaive.*\?/);
+    assert.equal(seen.found.length, 1);
+    assert.match(seen.found[0], /Leflaive/);
+    assert.match(seen.detail, /Stock 31\/12\/2025\s*8/);
+    assert.ok(seen.stored.some(([nom, q]) => nom === 'Château Margaux' && q === '5'), JSON.stringify(seen.stored));
   });
 });

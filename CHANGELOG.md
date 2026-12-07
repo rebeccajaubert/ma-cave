@@ -5,6 +5,11 @@ Format inspiré de [Keep a Changelog](https://keepachangelog.com/fr/1.1.0/), ver
 
 ## [Non publié]
 
+### Ajouté
+- **Mon inventaire** (menu → *Mes données* → *Mon inventaire*, ou le bouton après un import) : la liste de tous vos vins importés d'Excel, avec leur **nombre de bouteilles**, une **recherche** (nom, appellation, région, année…) et, en touchant un vin, sa **fiche en lecture** avec toutes les informations de votre fichier. Le nombre de bouteilles se corrige avec **−** et **+**. L'inventaire est séparé de la cave : les bouteilles n'y sont pas rangées.
+- **Import Excel** : le **nombre de bouteilles** est repris du fichier (colonne « Stock physique » quand elle est remplie, sinon « Stock théorique »), et **toutes les autres colonnes** (stock initial, achats, sorties, factures, prix…) sont gardées dans la fiche de lecture. Les feuilles d'historique (achats, sorties) ne s'additionnent jamais au nombre de bouteilles. « Changer » permet de choisir la colonne du nombre de bouteilles.
+- **Fichier déjà importé** : ré-importer votre fichier met à jour les vins déjà dans le catalogue avec leur nombre de bouteilles et leurs informations, sans toucher à un nombre que vous avez déjà corrigé ; « Annuler » remet les vins comme avant.
+
 ### Modifié
 - **Import Excel** : l'écran « Voici ce que j'ai compris » explique maintenant les lignes qui ne deviennent pas un vin : les lignes **regroupées** (le même vin figure plusieurs fois, par exemple dans l'inventaire et dans les achats) et les lignes **ignorées** car sans nom de vin (lignes vides, titres, frais de port, totaux).
 

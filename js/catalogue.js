@@ -66,10 +66,25 @@ export function addToCatalogue(entries) {
     const clean = catalogueToKeep(entries) || [];
     const merged = mergeCatalogue(list, clean);
     const fresh = merged.list.slice(list.length);
-    if (fresh.length) await (await store()).putMany(fresh);
+    const byId = new Map(merged.list.map((e) => [e.id, e]));
+    const updated = merged.enriched.map((id) => byId.get(id));
+    const previous = merged.enriched.map((id) => list.find((e) => e.id === id));
+    if (fresh.length || updated.length) await (await store()).putMany([...updated, ...fresh]);
     setList(merged.list);
-    return { added: merged.added, dropped: merged.dropped };
+    return { added: merged.added, dropped: merged.dropped, enriched: merged.enriched.length, previous };
   }, null);
+}
+
+export function updateCatalogue(entries) {
+  return inTurn(async () => {
+    const clean = catalogueToKeep(entries) || [];
+    const byId = new Map(clean.map((e) => [e.id, e]));
+    const changed = list.filter((e) => byId.has(e.id)).map((e) => byId.get(e.id));
+    if (!changed.length) return true;
+    await (await store()).putMany(changed);
+    setList(list.map((e) => byId.get(e.id) || e));
+    return true;
+  }, false);
 }
 
 export function removeFromCatalogue(ids) {

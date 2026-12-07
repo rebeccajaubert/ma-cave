@@ -6,6 +6,7 @@ import { DEV, UNDO_CONFIG_KEY, config, deleteRecord, persist, records, saveRecor
 import { clearDemo, seedDemo, upgradeCases } from './demo.js';
 import './ficheditor.js';
 import { showCatalogue } from './import.js';
+import './inventaire.js';
 import './layout.js';
 import { showWelcome } from './menu.js';
 import { applyVisibility, camera, frame, hero, heroAnim, last, rebuildBottles, view } from './scene.js';
