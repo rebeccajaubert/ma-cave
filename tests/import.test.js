@@ -2,7 +2,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import {
   guessPlan, applyPlan, colorFromText, dedupeWines, layoutForPlan, wineToRecord, catalogueId,
-  searchCatalogue, mergeCatalogue, catalogueFromBackup, catalogueToKeep, warmCatalogueIndex, normalizeFiche, addCustomField, DEFAULT_FICHE,
+  searchCatalogue, mergeCatalogue, stockCount, nextCount, stockSummary, stockList, stockRow, stockDetail, catalogueFromBackup, catalogueToKeep, warmCatalogueIndex, normalizeFiche, addCustomField, DEFAULT_FICHE,
   displayName, setNameField, setFieldVisible, suggestionRow, fillPlan, suggestionList,
   inflateRaw, canInflate, winesText, importErrorMessage, importSummary, importDoneMessage, planWithRefusals, setColumnRole,
   rolePickerOptions, nameRuleText, previewLines, importPreview, MAX_CUSTOM, withGuessedSheets, columnSamples, importResultMessage, layoutAfterUndo, announcementDue,
@@ -61,7 +61,7 @@ test('guessPlan : rôles des colonnes de l\'inventaire', () => {
   assert.equal(roleOf(s, 'Appellation'), 'appellation');
   assert.equal(roleOf(s, 'Millésime'), 'millesime');
   for (const h of ['Classement', 'Parcellaire', 'Format']) assert.equal(roleOf(s, h), 'custom', h);
-  for (const h of ['Référence', 'Stock 31/12/2025', 'Achats 2026', 'Écart']) assert.equal(roleOf(s, h), '', h);
+  for (const h of ['Référence', 'Stock 31/12/2025', 'Achats 2026', 'Écart']) assert.equal(roleOf(s, h), 'extra', h);
   assert.deepEqual(s.columns.map((c) => c.index), HEADER.map((_, i) => i));
   assert.equal(s.use, true);
 });
@@ -72,9 +72,9 @@ test('guessPlan : feuilles utilisées ou non', () => {
   const a = plan.sheets[1];
   assert.equal(roleOf(a, 'Domaine'), 'nom');
   assert.equal(roleOf(a, 'PU HT'), 'prix');
-  assert.equal(roleOf(a, 'Quantité'), '');
+  assert.equal(roleOf(a, 'Quantité'), 'extra');
   assert.equal(roleOf(a, 'Fournisseur'), 'custom');
-  assert.equal(roleOf(plan.sheets[3], 'Quantité sortie'), '');
+  assert.equal(roleOf(plan.sheets[3], 'Quantité sortie'), 'extra');
   assert.deepEqual(plan.nomKeys, ['Parcellaire']);
 });
 
@@ -90,7 +90,7 @@ test('guessPlan : synonymes, majuscules et feuille sans en-tête', () => {
   assert.equal(plan.sheets[1].use, false);
   assert.equal(plan.sheets[2].use, false);
   assert.equal(plan.sheets[3].use, true);
-  assert.equal(roleOf(plan.sheets[3], 'Domaine'), '');
+  assert.equal(roleOf(plan.sheets[3], 'Domaine'), 'extra');
   assert.deepEqual(plan.nomKeys, ['Cuvée', 'Lieu-dit', 'Climat']);
 });
 
@@ -108,6 +108,8 @@ test('applyPlan : lignes de total et lignes vides ignorées, valeurs nettoyées'
     nom: 'Domaine des Tilleuls', couleur: 'rouge', millesime: '2019', appellation: 'Gevrey-Chambertin', region: 'Bourgogne',
     cepage: '', apogee: '', prix: '', note: '', commentaire: '',
     champs: { Classement: '1er Cru', Parcellaire: 'Les Cazetiers', Format: '75 cl' },
+    quantite: '', comptage: '',
+    extras: { 'Stock · Référence': 'R1', 'Stock · Stock 31/12/2025': '6', 'Stock · Achats 2026': '0', 'Stock · Écart': '0' },
   });
   assert.equal(w3.couleur, 'rose');
   assert.equal(w3.millesime, '');
@@ -235,7 +237,7 @@ test('wineToRecord et catalogueId : clés de fiche, identifiant stable', () => {
   const r = wineToRecord(w, keys, 'imp1', 1000);
   assert.deepEqual(r, {
     id: r.id, nom: 'Domaine des Tilleuls', couleur: 'rouge', millesime: '2019', appellation: '', region: '', cepage: '', apogee: '',
-    prix: '', note: '', commentaire: '', champs: { x2: '1er Cru', x1: 'Les Cazetiers' }, source: 'excel', importId: 'imp1', ajout: 1000,
+    prix: '', note: '', commentaire: '', champs: { x2: '1er Cru', x1: 'Les Cazetiers' }, quantite: '', extras: [], source: 'excel', importId: 'imp1', ajout: 1000,
   });
   assert.equal(typeof r.id, 'string');
   assert.equal(r.id, catalogueId({ ...r, champs: { x1: 'Les Cazetiers', x2: '1er Cru' } }));
@@ -296,7 +298,7 @@ test('catalogueFromBackup : refuse les données abîmées', () => {
     { id: 'a', nom: 'Château A', couleur: 'rouge', millesime: '2019', champs: 'x', pirate: '<script>', source: 'excel', importId: 'i1', ajout: 5 },
     { id: 'b', nom: 'B', champs: { x1: 'ok', x2: 3, x3: { a: 1 }, autre: 'non' }, prix: 12 },
   ]);
-  assert.deepEqual(out[0], { id: 'a', nom: 'Château A', couleur: 'rouge', millesime: '2019', appellation: '', region: '', cepage: '', apogee: '', prix: '', note: '', commentaire: '', champs: {}, source: 'excel', importId: 'i1', ajout: 5 });
+  assert.deepEqual(out[0], { id: 'a', nom: 'Château A', couleur: 'rouge', millesime: '2019', appellation: '', region: '', cepage: '', apogee: '', prix: '', note: '', commentaire: '', champs: {}, quantite: '', extras: [], source: 'excel', importId: 'i1', ajout: 5 });
   assert.deepEqual(out[1].champs, { x1: 'ok' });
   assert.equal(out[1].prix, '');
   assert.equal(out[1].ajout, 0);
@@ -312,19 +314,19 @@ test('guessPlan : chaque rôle va à la meilleure colonne', () => {
   const a = rolesOf(['Nom du fournisseur', 'Domaine', 'Millésime', 'Couleur']);
   assert.equal(a.Domaine, 'nom');
   assert.equal(a['Nom du fournisseur'], 'custom');
-  assert.equal(rolesOf(['Type de contenant', 'Domaine', 'Couleur'])['Type de contenant'], '');
+  assert.equal(rolesOf(['Type de contenant', 'Domaine', 'Couleur'])['Type de contenant'], 'extra');
   assert.equal(rolesOf(['Type de contenant', 'Domaine', 'Couleur']).Couleur, 'couleur');
   const b = rolesOf(['Année d\'achat', 'Domaine', 'Millésime']);
   assert.equal(b.Millésime, 'millesime');
-  assert.equal(b['Année d\'achat'], '');
+  assert.equal(b['Année d\'achat'], 'extra');
   const c = rolesOf(['Domaine', 'Prix total', 'Prix unitaire']);
   assert.equal(c['Prix unitaire'], 'prix');
-  assert.equal(c['Prix total'], '');
+  assert.equal(c['Prix total'], 'extra');
   const d = rolesOf(['Domaine', 'Prix unitaire', 'Prix total']);
   assert.equal(d['Prix unitaire'], 'prix');
-  assert.equal(d['Prix total'], '');
+  assert.equal(d['Prix total'], 'extra');
   const e = rolesOf(['Domaine', 'Stock 31/12/2025', 'PU HT', 'Quantité sortie', 'À boire jusqu\'en']);
-  assert.deepEqual(e, { Domaine: 'nom', 'Stock 31/12/2025': '', 'PU HT': 'prix', 'Quantité sortie': '', 'À boire jusqu\'en': 'apogee' });
+  assert.deepEqual(e, { Domaine: 'nom', 'Stock 31/12/2025': 'extra', 'PU HT': 'prix', 'Quantité sortie': 'extra', 'À boire jusqu\'en': 'apogee' });
 });
 
 test('guessPlan : la ligne d\'en-tête est celle qui reconnaît le plus de champs', () => {
@@ -638,8 +640,9 @@ test('rolePickerOptions : ignorer, chaque champ de la fiche, nouveau champ', () 
   assert.deepEqual(opts[0], { role: '', label: 'Ignorer cette colonne' });
   assert.deepEqual(opts[1], { role: 'nom', label: 'Nom / Domaine / Château' });
   assert.ok(opts.some((o) => o.role === 'millesime' && o.label === 'Millésime'));
-  assert.deepEqual(opts.at(-2), { role: 'custom', label: 'Cuvée', header: 'Cuvée' });
-  assert.deepEqual(opts.at(-1), { role: 'custom', label: 'Nouveau champ…', header: '' });
+  assert.deepEqual(opts.at(-5), { role: 'custom', label: 'Cuvée', header: 'Cuvée' });
+  assert.deepEqual(opts.at(-4), { role: 'custom', label: 'Nouveau champ…', header: '' });
+  assert.deepEqual(opts.slice(-3).map((o) => o.role), ['quantite', 'comptage', 'extra']);
 });
 
 test('nameRuleText : nom et champs du nom visibles', () => {
@@ -671,7 +674,7 @@ test('importPreview : résumé, feuilles, colonnes et fiche calculés ensemble',
   const col = (s) => p.columns.find((c) => c.source === s);
   assert.equal(col('Domaine').text, '→ Domaine');
   assert.equal(col('Classement').text, '→ nouveau champ « Classement »');
-  assert.equal(col('Référence').text, 'Pas importée');
+  assert.equal(col('Référence').state, 'extra');
   assert.equal(col('Fournisseur').state, 'new');
   assert.equal(p.columns.filter((c) => c.source === 'Domaine').length, 1);
 });
@@ -700,7 +703,7 @@ test('withGuessedSheets : une feuille refusée par l\'IA garde les colonnes devi
   const guess = guessPlan(SHEETS);
   const ai = { sheets: [guess.sheets[0], { index: 1, use: false, headerRow: 0, columns: [] }, { index: 2, use: false, headerRow: 0, columns: [] }], nomKeys: ['Parcellaire'] };
   const out = withGuessedSheets(ai, guess);
-  assert.equal(out.sheets[0], guess.sheets[0]);
+  assert.deepEqual(out.sheets[0], guess.sheets[0]);
   assert.deepEqual(out.sheets[1], { ...guess.sheets[1], use: false });
   assert.deepEqual(out.sheets[2], { ...guess.sheets[2], use: false });
   assert.equal(out.sheets.length, 3);
@@ -823,4 +826,120 @@ test('restoredFiche : la fiche restaurée ne réutilise jamais une clé déjà d
   assert.equal(out.next, 4);
   assert.equal(restoredFiche(DEFAULT_FICHE, { ...incoming, next: 9 }).next, 9);
   assert.equal(restoredFiche(current, null), null);
+});
+
+const STOCK_SHEET = {
+  name: 'Inventaire',
+  rows: [
+    ['Domaine', 'Millésime', 'Stock 31/12/2025', 'Achats 2026', 'Stock théorique', 'Stock physique'],
+    ['Denis Carre', '2024', '36', '0', '36', '36'],
+    ['Chicotot', '2022', '25', '0', '21', '17'],
+    ['Eric Forest', '2024', '0', '6', '6', ''],
+    ['Pinard', '2023', '0', '0', '-2', ''],
+  ],
+};
+
+test('stock : « Stock théorique » et « Stock physique » donnent le nombre de bouteilles', () => {
+  const s = guessPlan([STOCK_SHEET]).sheets[0];
+  assert.equal(roleOf(s, 'Stock théorique'), 'quantite');
+  assert.equal(roleOf(s, 'Stock physique'), 'comptage');
+  assert.equal(roleOf(s, 'Stock 31/12/2025'), 'extra');
+  assert.equal(roleOf(s, 'Achats 2026'), 'extra');
+});
+
+test('stock : le comptage passe avant le calcul, sinon le calcul, sinon inconnu', () => {
+  const p = importPreview({ sheets: [STOCK_SHEET], plan: guessPlan([STOCK_SHEET]), fiche: DEFAULT_FICHE });
+  const by = Object.fromEntries(p.records.map((r) => [r.nom, r.quantite]));
+  assert.deepEqual(by, { 'Denis Carre': '36', Chicotot: '17', 'Eric Forest': '6', Pinard: '0' });
+});
+
+test('stock : toutes les colonnes sont gardées, dans l\'ordre, sans les cases vides', () => {
+  const p = importPreview({ sheets: [STOCK_SHEET], plan: guessPlan([STOCK_SHEET]), fiche: DEFAULT_FICHE });
+  const forest = p.records.find((r) => r.nom === 'Eric Forest');
+  assert.deepEqual(forest.extras.map((x) => x.label), ['Stock 31/12/2025', 'Achats 2026', 'Stock théorique']);
+  assert.deepEqual(forest.extras.map((x) => x.valeur), ['0', '6', '6']);
+});
+
+test('stock : la quantité d\'une feuille d\'historique ne s\'additionne pas', () => {
+  const histo = { name: 'Achats', rows: [['Domaine', 'Millésime', 'Quantité', 'Stock théorique'], ['Denis Carre', '2024', '12', '99']] };
+  const sheets = [STOCK_SHEET, histo];
+  const plan = guessPlan(sheets);
+  plan.sheets[1].columns.find((c) => c.header === 'Stock théorique').role = '';
+  const p = importPreview({ sheets, plan, fiche: DEFAULT_FICHE });
+  assert.equal(p.records.find((r) => r.nom === 'Denis Carre').quantite, '36');
+});
+
+test('stock : colonnes devinées gardées quand l\'IA ne connaît pas leur rôle', () => {
+  const guess = guessPlan([STOCK_SHEET]);
+  const ai = { sheets: [{ ...guess.sheets[0], columns: guess.sheets[0].columns.map((c) => (['extra', 'quantite', 'comptage'].includes(c.role) ? { ...c, role: '' } : c)) }], nomKeys: [] };
+  const out = withGuessedSheets(ai, guess);
+  assert.equal(roleOf(out.sheets[0], 'Stock physique'), 'comptage');
+  assert.equal(roleOf(out.sheets[0], 'Stock théorique'), 'quantite');
+  assert.equal(roleOf(out.sheets[0], 'Achats 2026'), 'extra');
+});
+
+test('catalogue : quantité et informations lues depuis une sauvegarde, abîmées nettoyées', () => {
+  const out = catalogueFromBackup([
+    { id: 'a', nom: 'A', quantite: '6', extras: [{ label: 'Achats', valeur: '3' }, { label: 'x', valeur: 3 }, 'y', { label: '', valeur: 'z' }] },
+    { id: 'b', nom: 'B', quantite: -4, extras: 'non' },
+    { id: 'c', nom: 'C', quantite: 12 },
+    { id: 'd', nom: 'D' },
+  ]);
+  assert.deepEqual(out.map((e) => e.quantite), ['6', '', '12', '']);
+  assert.deepEqual(out[0].extras, [{ label: 'Achats', valeur: '3' }]);
+  assert.deepEqual(out[1].extras, []);
+  assert.deepEqual(out[3].extras, []);
+});
+
+test('mergeCatalogue : un vin déjà importé reçoit ses quantités, sans écraser une quantité existante', () => {
+  const old = { id: 'a', nom: 'A', quantite: '', extras: [] };
+  const kept = { id: 'k', nom: 'K', quantite: '4', extras: [] };
+  const incoming = [{ id: 'a', nom: 'A', quantite: '6', extras: [{ label: 'x', valeur: '1' }] }, { id: 'k', nom: 'K', quantite: '9', extras: [] }];
+  const r = mergeCatalogue([old, kept], incoming);
+  assert.deepEqual(r.enriched, ['a']);
+  assert.equal(r.list[0].quantite, '6');
+  assert.equal(r.list[1].quantite, '4');
+  assert.equal(r.added, 0);
+});
+
+test('inventaire : nombre de bouteilles connu ou inconnu, ajustement, total', () => {
+  assert.equal(stockCount({ quantite: '6' }), 6);
+  assert.equal(stockCount({ quantite: '0' }), 0);
+  for (const q of ['', undefined, null, 'x', '-2']) assert.equal(stockCount({ quantite: q }), null);
+  assert.equal(nextCount({ quantite: '6' }, 1), '7');
+  assert.equal(nextCount({ quantite: '0' }, -1), '0');
+  assert.equal(nextCount({ quantite: '' }, 1), '1');
+  assert.deepEqual(stockSummary([{ quantite: '6' }, { quantite: '' }, { quantite: '0' }]), { wines: 3, bottles: 6, counted: 2 });
+  assert.deepEqual(stockSummary(null), { wines: 0, bottles: 0, counted: 0 });
+});
+
+test('inventaire : liste triée par nom, recherche par mots (région comprise), ligne et fiche', () => {
+  const a = { id: 'a', nom: 'Zorn', millesime: '2019', region: 'Alsace', couleur: 'blanc', quantite: '3', extras: [{ label: 'Achats', valeur: '2' }, { label: 'vide', valeur: '' }] };
+  const b = { id: 'b', nom: 'Angélus', millesime: '2015', region: 'Bordeaux', couleur: 'rouge', quantite: '', extras: [] };
+  assert.deepEqual(stockList([a, b], '', DEFAULT_FICHE).map((e) => e.id), ['b', 'a']);
+  assert.deepEqual(stockList([a, b], 'alsace', DEFAULT_FICHE).map((e) => e.id), ['a']);
+  assert.deepEqual(stockList([a, b], 'xx', DEFAULT_FICHE).map((e) => e.id), []);
+  assert.deepEqual(stockList('x', '', DEFAULT_FICHE), []);
+  assert.deepEqual(stockRow(a, DEFAULT_FICHE), { title: 'Zorn', detail: '2019 · Alsace', count: '3' });
+  assert.equal(stockRow(b, DEFAULT_FICHE).count, '');
+  const d = stockDetail(a, DEFAULT_FICHE);
+  assert.equal(d.couleur, 'blanc');
+  assert.deepEqual(d.extras, [{ label: 'Achats', valeur: '2' }]);
+  assert.ok(d.rows.some((r) => r.key === 'millesime' && r.value === '2019'));
+});
+
+test('stock : plusieurs feuilles étiquetées par leur nom ; une ligne répétée dans la même feuille garde chaque valeur', () => {
+  const achats = { name: 'Achats', rows: [['Domaine', 'Millésime', 'Facture'], ['Denis Carre', '2024', 'F1'], ['Denis Carre', '2024', 'F2'], ['Denis Carre', '2024', 'F1']] };
+  const sheets = [STOCK_SHEET, achats];
+  const p = importPreview({ sheets, plan: guessPlan(sheets), fiche: DEFAULT_FICHE });
+  const carre = p.records.find((r) => r.nom === 'Denis Carre');
+  assert.deepEqual(carre.extras.filter((x) => x.label.startsWith('Achats')), [{ label: 'Achats · Facture', valeur: 'F1 · F2' }]);
+  assert.ok(carre.extras.some((x) => x.label === 'Inventaire · Stock théorique'));
+  assert.equal(carre.quantite, '36');
+});
+
+test('inventaire : une seule lettre tapée garde toute la liste', () => {
+  const list = [{ id: 'a', nom: 'Zorn' }, { id: 'b', nom: 'Angélus' }];
+  assert.deepEqual(stockList(list, 'c', DEFAULT_FICHE).map((e) => e.id), ['b', 'a']);
+  assert.deepEqual(stockList(list, ' ', DEFAULT_FICHE).map((e) => e.id), ['b', 'a']);
 });

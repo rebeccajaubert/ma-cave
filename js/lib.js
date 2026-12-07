@@ -1198,6 +1198,8 @@ export function ficheFromBackup(raw) {
   return isPlainObject(raw) && Array.isArray(raw.fields) ? normalizeFiche(raw) : null;
 }
 
+const EXTRA_ROLE = 'extra';
+const STOCK_ROLES = ['quantite', 'comptage'];
 const STANDARD_ROLES = ['nom', 'couleur', 'millesime', 'apogee', 'appellation', 'region', 'cepage', 'prix', 'note', 'commentaire'];
 const NAME_PART_SYNONYMS = ['cuvee', 'parcellaire', 'climat', 'lieu dit'];
 const HEADER_SYNONYMS = [
@@ -1212,9 +1214,12 @@ const HEADER_SYNONYMS = [
   ['apogee', ['a boire jusqu en', 'apogee', 'garde']],
   ['commentaire', ['commentaire', 'commentaires', 'notes', 'remarques', 'remarque', 'note de degustation']],
   ['custom', ['classement', 'format', 'fournisseur', 'nom du fournisseur', ...NAME_PART_SYNONYMS]],
-  ['skip', ['quantite', 'stock', 'qte', 'achats', 'nombre', 'nb', 'prix total']],
+  ['comptage', ['stock physique', 'comptage', 'comptees']],
+  ['quantite', ['stock theorique', 'stock restant', 'stock actuel', 'quantite restante', 'quantite en stock']],
   ['marker', ['facture', 'quantite sortie', 'date de sortie', 'ecart']],
 ];
+const SINGLE_ROLES = [...STANDARD_ROLES, ...STOCK_ROLES];
+const EXTRAS_MAX = 60;
 const HEADER_SCAN_ROWS = 30;
 const MIN_HEADER_CELLS = 3;
 const CATALOGUE_MAX = 5000;
@@ -1262,12 +1267,17 @@ function guessSheet(sheet, index) {
   if (headerRow < 0) return { index, use: false, headerRow: 0, columns: [] };
   const matches = rows[headerRow].map((cell, i) => ({ index: i, header: cellText(cell), ...headerMatch(cell) })).filter((m) => m.header);
   const winner = new Map();
-  for (const m of matches) if (STANDARD_ROLES.includes(m.kind) && !(winner.get(m.kind)?.score >= m.score)) winner.set(m.kind, m);
-  const roleOf = (m) => (m.kind === 'custom' ? 'custom' : winner.get(m.kind) === m ? m.kind : '');
+  for (const m of matches) if (SINGLE_ROLES.includes(m.kind) && !(winner.get(m.kind)?.score >= m.score)) winner.set(m.kind, m);
+  const roleOf = (m) => {
+    if (m.kind === 'custom') return 'custom';
+    if (SINGLE_ROLES.includes(m.kind)) return winner.get(m.kind) === m ? m.kind : EXTRA_ROLE;
+    return EXTRA_ROLE;
+  };
   const columns = matches.map((m) => ({ index: m.index, header: m.header, role: roleOf(m) }));
   const markers = matches.filter((m) => m.kind === 'marker').length;
   const roles = columns.map((c) => c.role);
-  const use = roles.includes('nom') && roles.filter((r) => r && r !== 'nom').length > 0 && markers * 2 <= columns.length;
+  const meaningful = roles.filter((r) => r && r !== 'nom' && r !== EXTRA_ROLE);
+  const use = roles.includes('nom') && meaningful.length > 0 && markers * 2 <= columns.length;
   return { index, use, headerRow, columns };
 }
 
@@ -1332,15 +1342,36 @@ const CLEANERS = {
 };
 
 const emptyWine = () => ({ ...Object.fromEntries(STANDARD_ROLES.map((k) => [k, ''])), champs: {} });
+const emptyImportedWine = () => ({ ...emptyWine(), quantite: '', comptage: '', extras: {} });
+const addExtra = (w, label, raw) => { if (label && !hasOwn(w.extras, label)) setOwn(w.extras, label, raw); };
+const EXTRA_JOIN = ' · ';
+const EXTRA_VALUES_MAX = 6;
+
+function joinExtra(kept, label, value) {
+  const parts = kept.extras[label].split(EXTRA_JOIN);
+  if (parts.includes(value) || parts.length >= EXTRA_VALUES_MAX) return;
+  kept.extras[label] = [...parts, value].join(EXTRA_JOIN);
+}
+
+function countOf(text) {
+  const t = cellText(text).replace(/[\s  ]/g, '').replace(',', '.');
+  if (/^-\d+(\.\d+)?$/.test(t)) return '0';
+  const n = numberOf(t, false);
+  return n === '' ? '' : String(Math.round(Number(n)));
+}
 const isTotalName = (nom) => /^(sous )?total\b/.test(flat(nom));
 
-function rowToWine(row, columns) {
-  const w = emptyWine();
+function rowToWine(row, columns, prefix = '') {
+  const w = emptyImportedWine();
   for (const c of columns) {
     const raw = cellText(row[c.index]);
     if (!raw || !c.role) continue;
     if (c.role === 'custom') { if (!hasOwn(w.champs, c.header)) setOwn(w.champs, c.header, raw); }
-    else if (!w[c.role]) w[c.role] = CLEANERS[c.role] ? CLEANERS[c.role](raw) : raw;
+    else if (c.role === EXTRA_ROLE) addExtra(w, prefix + c.header, raw);
+    else if (STOCK_ROLES.includes(c.role)) {
+      if (!w[c.role]) w[c.role] = countOf(raw);
+      addExtra(w, prefix + c.header, raw);
+    } else if (!w[c.role]) w[c.role] = CLEANERS[c.role] ? CLEANERS[c.role](raw) : raw;
   }
   return w;
 }
@@ -1348,12 +1379,14 @@ function rowToWine(row, columns) {
 export function applyPlan(sheets, plan) {
   const wines = [];
   let skipped = 0;
+  const usedCount = (plan?.sheets || []).filter((x) => x?.use).length;
   for (const s of plan?.sheets || []) {
     const rows = s?.use && Number.isInteger(s.headerRow) && s.headerRow >= 0 ? sheets?.[s.index]?.rows : null;
     if (!Array.isArray(rows)) continue;
     const columns = Array.isArray(s.columns) ? s.columns : [];
+    const prefix = usedCount > 1 ? `${cellText(sheets[s.index]?.name)}${EXTRA_JOIN}` : '';
     for (const row of rows.slice(s.headerRow + 1)) {
-      const w = rowToWine(Array.isArray(row) ? row : [], columns);
+      const w = rowToWine(Array.isArray(row) ? row : [], columns, prefix);
       if (!w.nom || isTotalName(w.nom)) skipped++;
       else wines.push(w);
     }
@@ -1370,6 +1403,12 @@ const hasBlankSoft = (w) => SOFT_IDENTITY.some((k) => !flat(w[k]));
 function fillEmpty(kept, dup) {
   for (const k of STANDARD_ROLES) if (!kept[k] && dup[k]) kept[k] = dup[k];
   for (const [h, v] of Object.entries(dup.champs || {})) if (v && !ownChamp(kept, h)) setOwn(kept.champs, h, v);
+  for (const k of STOCK_ROLES) if (!kept[k] && dup[k]) kept[k] = dup[k];
+  for (const [h, v] of Object.entries(dup.extras || {})) {
+    if (!v || !isPlainObject(kept.extras)) continue;
+    if (hasOwn(kept.extras, h)) joinExtra(kept, h, v);
+    else setOwn(kept.extras, h, v);
+  }
 }
 
 function mergeSame(wines, nomKeys) {
@@ -1378,7 +1417,7 @@ function mergeSame(wines, nomKeys) {
     const key = [strictKey(w, nomKeys), ...SOFT_IDENTITY.map((k) => flat(w[k]))].join('\u0000');
     const kept = exact.get(key);
     if (kept) fillEmpty(kept, w);
-    else exact.set(key, { ...w, champs: { ...(isPlainObject(w.champs) ? w.champs : {}) } });
+    else exact.set(key, { ...w, champs: { ...(isPlainObject(w.champs) ? w.champs : {}) }, extras: { ...(isPlainObject(w.extras) ? w.extras : {}) } });
   }
   return [...exact.values()];
 }
@@ -1472,6 +1511,8 @@ export function wineToRecord(wine, keys, importId, now) {
     if (!STANDARD_ROLES.includes(key) || rec[key]) continue;
     rec[key] = CLEANERS[key] ? CLEANERS[key](text) : text;
   }
+  rec.quantite = wine?.comptage || wine?.quantite || '';
+  rec.extras = Object.entries(isPlainObject(wine?.extras) ? wine.extras : {}).map(([label, valeur]) => ({ label, valeur: cellText(valeur) })).filter((x) => x.valeur).slice(0, EXTRAS_MAX);
   rec.source = 'excel';
   rec.importId = importId;
   rec.ajout = now;
@@ -1486,7 +1527,7 @@ function searchIndex(e) {
   if (!ix) {
     const champs = isPlainObject(e.champs) ? Object.values(e.champs).filter((v) => typeof v === 'string') : [];
     const nomWords = words(e.nom);
-    ix = { nomWords, nomFlat: nomWords.join(' '), all: [...nomWords, ...words([e.appellation, e.millesime, ...champs].join(' '))] };
+    ix = { nomWords, nomFlat: nomWords.join(' '), all: [...nomWords, ...words([e.appellation, e.region, e.millesime, ...champs].join(' '))] };
     searchCache.set(e, ix);
   }
   return ix;
@@ -1511,18 +1552,29 @@ export function warmCatalogueIndex(list) {
   searchCatalogue(list, 'ab', 1);
 }
 
+export const hasStockInfo = (e) => !!e.quantite || (Array.isArray(e.extras) && e.extras.length > 0);
+
 export function mergeCatalogue(current, added, max = CATALOGUE_MAX) {
   const list = [...current];
   const ids = new Set(list.map((e) => e.id));
+  const at = new Map(list.map((e, i) => [e.id, i]));
+  const enriched = [];
   let count = 0, dropped = 0;
   for (const e of added) {
-    if (ids.has(e.id)) continue;
+    if (ids.has(e.id)) {
+      const i = at.get(e.id), old = list[i];
+      if (old && !hasStockInfo(old) && hasStockInfo(e) && !enriched.includes(old.id)) {
+        list[i] = { ...old, quantite: e.quantite || '', extras: e.extras || [] };
+        enriched.push(old.id);
+      }
+      continue;
+    }
     ids.add(e.id);
     if (list.length >= max) { dropped++; continue; }
     list.push(e);
     count++;
   }
-  return { list, added: count, dropped };
+  return { list, added: count, dropped, enriched };
 }
 
 const stringOr = (v, d = '') => (typeof v === 'string' ? v : d);
@@ -1534,6 +1586,14 @@ function cleanChamps(raw) {
   return out;
 }
 
+const cleanCount = (v) => (/^\d{1,6}$/.test(String(v ?? '').trim()) ? String(Number(String(v).trim())) : '');
+
+function cleanExtras(raw) {
+  if (!Array.isArray(raw)) return [];
+  return raw.filter((x) => isPlainObject(x) && typeof x.label === 'string' && typeof x.valeur === 'string' && x.label && x.valeur)
+    .slice(0, EXTRAS_MAX).map((x) => ({ label: x.label.slice(0, 80), valeur: x.valeur.slice(0, 500) }));
+}
+
 export function catalogueFromBackup(raw) {
   if (!Array.isArray(raw)) return null;
   return raw.filter((e) => isPlainObject(e) && typeof e.nom === 'string' && typeof e.id === 'string' && e.id)
@@ -1541,6 +1601,8 @@ export function catalogueFromBackup(raw) {
       id: e.id,
       ...Object.fromEntries(STANDARD_ROLES.map((k) => [k, stringOr(e[k])])),
       champs: cleanChamps(e.champs),
+      quantite: cleanCount(e.quantite),
+      extras: cleanExtras(e.extras),
       source: stringOr(e.source, 'excel'),
       importId: stringOr(e.importId),
       ajout: Number.isFinite(e.ajout) ? e.ajout : 0,
@@ -1683,7 +1745,7 @@ export function setColumnRole(plan, source, role, label = '') {
       if (c.role === 'custom') renamed = { from: c.header, to: role === 'custom' ? header : null };
       return { ...c, source, role, header };
     });
-    if (role && role !== 'custom') for (const c of columns) if (c.role === role && sourceOf(c) !== source) c.role = '';
+    if (role && role !== 'custom' && role !== EXTRA_ROLE) for (const c of columns) if (c.role === role && sourceOf(c) !== source) c.role = '';
     return { ...s, columns };
   });
   const customHeaders = new Set(sheets.flatMap((s) => s.columns.filter((c) => c.role === 'custom').map((c) => c.header)));
@@ -1701,6 +1763,9 @@ export function rolePickerOptions(fiche) {
     { role: '', label: 'Ignorer cette colonne' },
     ...f.fields.map((x) => (isCustomKey(x.key) ? { role: 'custom', label: x.label, header: x.label } : { role: x.key, label: x.label })),
     { role: 'custom', label: 'Nouveau champ…', header: '' },
+    { role: 'quantite', label: 'Nombre de bouteilles' },
+    { role: 'comptage', label: 'Nombre de bouteilles compté (prioritaire)' },
+    { role: EXTRA_ROLE, label: 'Information à garder (lecture seule)' },
   ];
 }
 
@@ -1723,6 +1788,8 @@ function sheetCount(sheets, s, nomKeys) {
 function columnText(c, before, layout, keys, refused) {
   if (c.role === 'custom' && refused.has(c.header)) return { text: 'Pas importée', state: 'refused' };
   if (!c.role) return { text: 'Pas importée', state: 'off' };
+  if (c.role === EXTRA_ROLE) return { text: '→ gardée dans l\'inventaire (lecture seule)', state: 'extra' };
+  if (STOCK_ROLES.includes(c.role)) return { text: c.role === 'comptage' ? '→ nombre de bouteilles (compté, prioritaire)' : '→ nombre de bouteilles', state: 'stock' };
   if (c.role !== 'custom') return { text: `→ ${layout.fields.find((x) => x.key === c.role)?.label || c.role}`, state: 'standard' };
   if (!hasOwn(keys, c.header)) return { text: 'Ignorée : trop de champs', state: 'full' };
   return hasFieldLabel(before, c.header) ? { text: `→ champ « ${c.header} » de votre fiche`, state: 'existing' } : { text: `→ nouveau champ « ${c.header} »`, state: 'new' };
@@ -1759,9 +1826,22 @@ export function importPreview({ sheets, plan, refused = [], fiche, catalogueIds 
   };
 }
 
+const KEPT_GUESSES = [EXTRA_ROLE, ...STOCK_ROLES];
+
+function withGuessedKeeps(sheet, guessedSheet) {
+  const guessed = new Map((guessedSheet?.columns || []).map((c) => [c.index, c.role]));
+  const taken = new Set((sheet.columns || []).map((c) => c.role).filter((r) => STOCK_ROLES.includes(r)));
+  return { ...sheet, columns: (sheet.columns || []).map((c) => {
+    const g = guessed.get(c.index);
+    if (c.role || !KEPT_GUESSES.includes(g) || (g !== EXTRA_ROLE && taken.has(g))) return c;
+    if (g !== EXTRA_ROLE) taken.add(g);
+    return { ...c, role: g };
+  }) };
+}
+
 export function withGuessedSheets(plan, guess) {
   const guessed = planSheets(guess);
-  return { sheets: planSheets(plan).map((s, i) => (s.use || !guessed[i] ? s : { ...guessed[i], use: false })), nomKeys: planNomKeys(plan) };
+  return { sheets: planSheets(plan).map((s, i) => (!guessed[i] ? s : s.use ? withGuessedKeeps(s, guessed[i]) : { ...guessed[i], use: false })), nomKeys: planNomKeys(plan) };
 }
 
 export function columnSamples(sheets, plan, source, max = 3) {
@@ -1778,4 +1858,50 @@ export function columnSamples(sheets, plan, source, max = 3) {
     }
   }
   return out;
+}
+
+const COUNT_MAX = 99999;
+
+export function stockCount(entry) {
+  const q = entry?.quantite;
+  return q === '' || q == null || !/^\d+$/.test(String(q)) ? null : Number(q);
+}
+
+export function nextCount(entry, delta) {
+  return String(clamp((stockCount(entry) ?? 0) + delta, 0, COUNT_MAX));
+}
+
+export function stockSummary(list) {
+  const wines = Array.isArray(list) ? list : [];
+  let bottles = 0, counted = 0;
+  for (const e of wines) {
+    const n = stockCount(e);
+    if (n !== null) { bottles += n; counted++; }
+  }
+  return { wines: wines.length, bottles, counted };
+}
+
+export function stockList(list, text, fiche) {
+  const f = normalizeFiche(fiche);
+  if (!Array.isArray(list)) return [];
+  if (words(text).join('').length >= SEARCH_MIN) return searchCatalogue(list, text, Infinity);
+  const name = (e) => displayName(f, e) || fieldValue(e, 'nom');
+  return [...list].sort((a, b) => name(a).localeCompare(name(b), 'fr') || fieldValue(a, 'millesime').localeCompare(fieldValue(b, 'millesime')));
+}
+
+export function stockRow(entry, fiche) {
+  const f = normalizeFiche(fiche);
+  const detail = ['millesime', 'appellation', 'region'].filter((k) => isFieldVisible(f, k)).map((k) => fieldValue(entry, k)).filter(Boolean);
+  const n = stockCount(entry);
+  return { title: displayName(f, entry) || fieldValue(entry, 'nom'), detail: detail.join(' · '), count: n === null ? '' : String(n) };
+}
+
+export function stockDetail(entry, fiche) {
+  const f = normalizeFiche(fiche);
+  return {
+    ...stockRow(entry, f),
+    couleur: fieldValue(entry, 'couleur'),
+    rows: ficheRows(f, entry),
+    extras: (Array.isArray(entry?.extras) ? entry.extras : []).filter((x) => x && x.label && x.valeur),
+  };
 }

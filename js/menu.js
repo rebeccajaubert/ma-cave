@@ -38,6 +38,7 @@ export function showMenu() {
     ${isShown('apogee') ? caveRow('soon', 'glass', 'À boire bientôt') : ''}
     ${caveRow('config', 'grid', 'Rangement de la cave')}
     <div class="cave-sec">Mes données</div>
+    ${catalogueCount() ? caveRow('stock', 'bottle', 'Mon inventaire', esc(winesText(catalogueCount()))) : ''}
     ${caveRow('excel-start', 'book', `Importer mon Excel${!catalogueCount() && !hasFlag(EXCEL_TRIED_KEY) ? ' <span class="crow-new">Nouveau</span>' : ''}`, 'Vos vins déjà notés dans un tableau')}
     ${caveRow('export', 'shield', 'Sauvegarder mes données', `Dernière sauvegarde : ${lastBackupText()}`)}
     ${storageProtected === false ? `<p class="cave-note warn">${storageLine()}</p>` : ''}
