@@ -279,4 +279,9 @@ body.laying #updateBar { display: none; }
 .stock-n b { display: block; font-size: 40px; color: var(--navy); line-height: 1.1; }
 .stock-n span { color: var(--muted); font-size: 15px; }
 #stockScreen .list { margin-bottom: 12px; }
+.stock-head { display: flex; flex-wrap: wrap; align-items: baseline; justify-content: space-between; gap: 2px 10px; margin: 18px 2px 6px; font-size: 18px; color: var(--navy); overflow-wrap: anywhere; }
+.stock-head small { color: var(--muted); font-size: 15px; font-weight: 500; }
+.stock-group .row .n, .stock-group .row .s { white-space: normal; overflow-wrap: anywhere; }
+.stock-out { margin: 22px 2px 4px; font-size: 18px; color: var(--muted); }
+.dot.blank { background: var(--soft); }
 #stockDetail h3 { margin: 18px 0 6px; }
