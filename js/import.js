@@ -1,4 +1,4 @@
-import { MAX_CUSTOM, asideText, canInflate, columnSamples, esc, guessPlan, hasStockInfo, importErrorMessage, importPreview, importReplacedMessage, importResultMessage, inflateRaw, keptText, layoutAfterUndo, rolePickerOptions, setColumnRole, stockSummary, winesText, withGuessedSheets, withoutRepeats } from './lib.js';
+import { MAX_CUSTOM, asideText, canInflate, columnSamples, esc, guessPlan, hasStockInfo, importErrorMessage, importPreview, importReplacedMessage, importResultMessage, inflateRaw, keptText, layoutAfterUndo, replaceQuestion, rolePickerOptions, setColumnRole, stockSummary, winesText, withGuessedSheets, withoutRepeats } from './lib.js';
 import { MAX_FILE, SheetFileError, readSpreadsheet } from './xlsx.js';
 import { analyseStructure, getApiKey, scanErrorMessage } from './scan.js';
 import { addToCatalogue, catalogueCount, catalogueLoaded, clearCatalogue, getCatalogue, removeFromCatalogue, replaceCatalogue, updateCatalogue } from './catalogue.js';
@@ -246,9 +246,12 @@ async function runImport(mode) {
   }
 }
 
+const uniqueCount = (records) => new Set(records.map((r) => r.id)).size;
+
 function askReplace(v) {
-  const have = catalogueCount(), coming = new Set(v.records.map((r) => r.id)).size;
-  return ask(`Remplacer les ${winesText(have)} de votre inventaire par les ${winesText(coming)} du fichier ? Les nombres de bouteilles seront ceux du fichier. Les bouteilles rangées dans la cave ne sont pas touchées.`, 'Remplacer');
+  const cat = getCatalogue();
+  const haveCounts = stockSummary(cat).unknown < cat.length;
+  return ask(replaceQuestion({ have: cat.length, coming: uniqueCount(v.records), counted: v.counted, haveCounts }), 'Remplacer');
 }
 
 async function saveReplace(v) {
@@ -260,7 +263,7 @@ async function saveReplace(v) {
   if (!await replaceCatalogue(v.records)) { putBack(); showMessage('err', `Le catalogue n'a pas pu être enregistré (stockage plein ou bloqué) : ${NOTHING_IMPORTED}`, ''); return; }
   job = null;
   const now = getCatalogue();
-  const message = importReplacedMessage(now.length, stockSummary(now).bottles);
+  const message = importReplacedMessage(now.length, stockSummary(now).bottles, uniqueCount(v.records) - now.length);
   showMessage('ok', message, `${inventoryButton}${catalogueButton}`);
   toast(message);
   offerUndoAction('Inventaire remplacé', async () => {
@@ -300,7 +303,7 @@ async function saveImport(v) {
 }
 
 function showRefreshed(res, v, undoLayout) {
-  const message = `${winesText(res.enriched)} mis à jour avec le nombre de bouteilles et les autres informations de votre fichier.`;
+  const message = `${winesText(res.enriched)} mis à jour avec le nombre de bouteilles de votre fichier.`;
   showMessage('ok', message, `${inventoryButton}${catalogueButton}`);
   toast(message);
   offerUndoAction(`Import : ${winesText(res.enriched)} mis à jour`, async () => {

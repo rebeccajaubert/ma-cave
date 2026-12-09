@@ -7,7 +7,9 @@ import { TYPES } from './data.js';
 
 const PAGE = 40;
 let shown = PAGE;
+let outShown = PAGE;
 let outOpen = false;
+let grouped = { list: null, fiche: null, text: null };
 
 function lineHtml(r) {
   const css = TYPES[r.couleur]?.css;
@@ -32,23 +34,36 @@ function firstGroups(groups, limit) {
   return { groups: out, wines };
 }
 
-function outHtml(out) {
-  if (!out.length) return '';
-  if (!outOpen) return `<button type="button" class="btn block" data-act="stock-out">Plus en stock (${out.length})</button>`;
+function groupsFor(text) {
+  const list = getCatalogue(), fiche = getFiche();
+  if (grouped.list !== list || grouped.fiche !== fiche || grouped.text !== text) {
+    const { main, out } = stockSplit(list, text);
+    grouped = { list, fiche, text, main: stockGroups(main, fiche), out: stockGroups(out, fiche), mainCount: main.length, outCount: out.length };
+  }
+  return grouped;
+}
+
+function pageHtml(groups, total, limit, act) {
+  const page = firstGroups(groups, limit);
+  const rest = total - page.wines;
+  const more = rest > 0 ? `<button type="button" class="btn block" data-act="${act}">Voir la suite (${winesText(rest)} de plus)</button>` : '';
+  return `${page.groups.map(groupHtml).join('')}${more}`;
+}
+
+function outHtml(g) {
+  if (!g.outCount) return '';
+  if (!outOpen) return `<button type="button" class="btn block" data-act="stock-out">Plus en stock (${g.outCount})</button>`;
   return `<h3 class="stock-out">Plus en stock</h3><p class="help">Ces vins n'ont plus de bouteille. Ils restent proposés quand vous remplissez une fiche.</p>
-    ${stockGroups(out, getFiche()).map(groupHtml).join('')}
+    ${pageHtml(g.out, g.outCount, outShown, 'stock-out-more')}
     <button type="button" class="btn block" data-act="stock-out">Cacher les vins plus en stock</button>`;
 }
 
 function listHtml(text) {
   const searching = !!text.trim();
-  const { main, out } = stockSplit(getCatalogue(), text);
-  if (!main.length && !out.length) return `<div class="empty">${searching ? 'Aucun vin ne correspond à cette recherche.' : 'Aucun vin dans l\'inventaire.'}</div>`;
-  const page = firstGroups(stockGroups(main, getFiche()), shown);
-  const rest = main.length - page.wines;
-  const more = rest > 0 ? `<button type="button" class="btn block" data-act="stock-more">Voir la suite (${winesText(rest)} de plus)</button>` : '';
-  const none = main.length ? '' : `<div class="empty">${searching ? 'Aucun vin ne correspond à cette recherche.' : 'Plus aucune bouteille en stock.'}</div>`;
-  return `${none}${page.groups.map(groupHtml).join('')}${more}${outHtml(out)}`;
+  const g = groupsFor(text);
+  if (!g.mainCount && !g.outCount) return `<div class="empty">${searching ? 'Aucun vin ne correspond à cette recherche.' : 'Aucun vin dans l\'inventaire.'}</div>`;
+  const none = g.mainCount ? '' : `<div class="empty">${searching ? 'Aucun vin ne correspond à cette recherche.' : 'Plus aucune bouteille en stock.'}</div>`;
+  return `${none}${pageHtml(g.main, g.mainCount, shown, 'stock-more')}${outHtml(g)}`;
 }
 
 function summaryText() {
@@ -65,7 +80,7 @@ function redrawList() {
 }
 
 export function showStock(text = '', keep = false) {
-  if (!keep) { shown = PAGE; outOpen = false; }
+  if (!keep) { shown = PAGE; outShown = PAGE; outOpen = false; }
   if (!catalogueLoaded() || !getCatalogue().length) {
     openSheet('Mon inventaire', `<div id="stockScreen"><div class="empty">Votre inventaire est vide. Importez votre fichier Excel : vos vins et le nombre de bouteilles arriveront ici.</div>
       <div class="btns"><button type="button" class="btn primary block" data-act="excel-start">Importer mon fichier Excel</button><button type="button" class="btn block" data-act="menu">Retour</button></div></div>`, true);
@@ -132,7 +147,8 @@ $('sheetBody').addEventListener('click', (ev) => {
   if (act === 'stock') showStock();
   else if (act === 'stock-back') backToList();
   else if (act === 'stock-more') { shown += PAGE; redrawList(); }
-  else if (act === 'stock-out') { outOpen = !outOpen; redrawList(); }
+  else if (act === 'stock-out') { outOpen = !outOpen; outShown = PAGE; redrawList(); }
+  else if (act === 'stock-out-more') { outShown += PAGE; redrawList(); }
   else if (act === 'stock-open') {
     const e = findEntry(btn.dataset.id);
     lastSearch = $('stockSearch')?.value || '';
@@ -145,5 +161,6 @@ $('sheetBody').addEventListener('click', (ev) => {
 $('sheetBody').addEventListener('input', (ev) => {
   if (ev.target.id !== 'stockSearch') return;
   shown = PAGE;
+  outShown = PAGE;
   redrawList();
 });

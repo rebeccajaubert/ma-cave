@@ -1872,6 +1872,7 @@ export function importPreview({ sheets, plan, refused = [], fiche, catalogueIds 
     preview: previewLines(wines, layout, keys),
     layoutChanged: JSON.stringify(layout) !== JSON.stringify(before),
     bottles: counts.reduce((a, n) => a + n, 0),
+    counted: counts.length,
     usedSheets,
     setAside: (Array.isArray(sheets) ? sheets : []).filter((_, i) => !effective.sheets.find((s) => s.index === i)?.use).map((x) => cellText(x?.name)),
     keptLabels: keptLabels(layout, keys, effective),
@@ -1922,8 +1923,21 @@ export function keptText(labels) {
   return `Pour chaque vin, je garde : ${list.slice(0, list.length > 1 ? -1 : 1).join(', ')}${last}.`;
 }
 
-export function importReplacedMessage(count, bottles) {
-  return `Votre inventaire est remplacé par votre fichier : ${winesText(count)}${bottles ? ` · ${bottlesText(bottles)}` : ''}.`;
+export function importReplacedMessage(count, bottles, dropped = 0) {
+  const done = `Votre inventaire est remplacé par votre fichier : ${winesText(count)}${bottles ? ` · ${bottlesText(bottles)}` : ''}.`;
+  if (dropped <= 0 || count < CATALOGUE_MAX) return done;
+  return `${done} ${dropped} ${dropped > 1 ? 'vins du fichier n\'ont pas pu être gardés' : 'vin du fichier n\'a pas pu être gardé'} : l'inventaire en garde ${CATALOGUE_MAX} au plus.`;
+}
+
+const theWines = (n) => (n === 1 ? 'le vin' : `les ${winesText(n)}`);
+
+export function replaceQuestion({ have = 0, coming = 0, counted = 0, haveCounts = false } = {}) {
+  const by = coming > CATALOGUE_MAX
+    ? `les ${CATALOGUE_MAX} premiers vins du fichier (sur ${coming} : l'inventaire en garde ${CATALOGUE_MAX} au plus)`
+    : `${theWines(coming)} du fichier`;
+  const counts = counted ? 'Les nombres de bouteilles seront ceux du fichier. '
+    : haveCounts ? 'Ce fichier n\'indique aucun nombre de bouteilles : ceux de votre inventaire seront effacés. ' : '';
+  return `Remplacer ${theWines(have)} de votre inventaire par ${by} ? ${counts}Les bouteilles rangées dans la cave ne sont pas touchées.`;
 }
 
 function withGuessedCounts(sheet, guessedSheet) {

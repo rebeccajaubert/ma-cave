@@ -6,7 +6,7 @@ import {
   displayName, setNameField, setFieldVisible, suggestionRow, fillPlan, suggestionList,
   inflateRaw, canInflate, winesText, importErrorMessage, importSummary, importDoneMessage, planWithRefusals, setColumnRole,
   rolePickerOptions, nameRuleText, previewLines, importPreview, MAX_CUSTOM, withGuessedSheets, columnSamples, importResultMessage, layoutAfterUndo, announcementDue,
-  remapCatalogueChamps, renameField, restoredFiche, keptText, asideText, importHeadline, importReplacedMessage, bottlesText,
+  remapCatalogueChamps, renameField, restoredFiche, keptText, asideText, importHeadline, importReplacedMessage, replaceQuestion, bottlesText,
 } from '../js/lib.js';
 import { deflateRawSync } from 'node:zlib';
 
@@ -1086,6 +1086,18 @@ test('textes de l\'import : vins, bouteilles, feuilles, champs gardés', () => {
   assert.equal(bottlesText(0), '0 bouteille');
   assert.equal(importReplacedMessage(99, 1564), 'Votre inventaire est remplacé par votre fichier : 99 vins · 1\u00a0564 bouteilles.');
   assert.equal(importReplacedMessage(2, 0), 'Votre inventaire est remplacé par votre fichier : 2 vins.');
+  assert.equal(importReplacedMessage(5000, 0, 200), 'Votre inventaire est remplacé par votre fichier : 5000 vins. 200 vins du fichier n\'ont pas pu être gardés : l\'inventaire en garde 5000 au plus.');
+  assert.equal(importReplacedMessage(40, 0, 1), 'Votre inventaire est remplacé par votre fichier : 40 vins.');
+  assert.equal(importReplacedMessage(5000, 0, 1), 'Votre inventaire est remplacé par votre fichier : 5000 vins. 1 vin du fichier n\'a pas pu être gardé : l\'inventaire en garde 5000 au plus.');
+});
+
+test('replaceQuestion : prévient quand le fichier n\'a pas de nombre de bouteilles ou dépasse 5000 vins', () => {
+  const tail = 'Les bouteilles rangées dans la cave ne sont pas touchées.';
+  assert.equal(replaceQuestion({ have: 138, coming: 99, counted: 80, haveCounts: true }), `Remplacer les 138 vins de votre inventaire par les 99 vins du fichier ? Les nombres de bouteilles seront ceux du fichier. ${tail}`);
+  assert.equal(replaceQuestion({ have: 2, coming: 5, counted: 0, haveCounts: true }), `Remplacer les 2 vins de votre inventaire par les 5 vins du fichier ? Ce fichier n'indique aucun nombre de bouteilles : ceux de votre inventaire seront effacés. ${tail}`);
+  assert.equal(replaceQuestion({ have: 2, coming: 5, counted: 0, haveCounts: false }), `Remplacer les 2 vins de votre inventaire par les 5 vins du fichier ? ${tail}`);
+  assert.equal(replaceQuestion({ have: 1, coming: 1, counted: 1, haveCounts: false }), `Remplacer le vin de votre inventaire par le vin du fichier ? Les nombres de bouteilles seront ceux du fichier. ${tail}`);
+  assert.equal(replaceQuestion({ have: 1, coming: 5200, counted: 5200, haveCounts: true }), `Remplacer le vin de votre inventaire par les 5000 premiers vins du fichier (sur 5200 : l'inventaire en garde 5000 au plus) ? Les nombres de bouteilles seront ceux du fichier. ${tail}`);
 });
 
 test('importPreview : avec un nombre de bouteilles, il est annoncé et les exemples en stock passent d\'abord', () => {

@@ -281,6 +281,16 @@ describe('import Excel et catalogue (Chrome, format iPhone)', { skip }, () => {
     });
     assert.deepEqual(undone.cat, before);
     assert.deepEqual(undone.fiche.fields, DEFAULT_FICHE.fields);
+
+    const csv = Buffer.from('Domaine;Millésime;Appellation\r\nChâteau Fombrauge;2016;Saint-Émilion\r\n', 'utf8');
+    const noCount = await page.run(async (data) => {
+      document.querySelector('#excelMessage [data-act="excel-cancel"]')?.click();
+      window.__feed('liste.csv', data, 'text/csv'); await window.__confirm();
+      window.__importNow('replace');
+      return window.__dialog('dialogCancel');
+    }, b64(csv));
+    assert.equal(noCount, 'Remplacer les 2 vins de votre inventaire par le vin du fichier ? Ce fichier n\'indique aucun nombre de bouteilles : ceux de votre inventaire seront effacés. Les bouteilles rangées dans la cave ne sont pas touchées.');
+    assert.deepEqual(await page.run(() => window.__catalogue()), before);
   });
 
   test('suggestions dans la fiche après l\'import : remplir, ne pas écraser, millésime différent, aucun résultat', async () => {
@@ -724,6 +734,19 @@ describe('import Excel et catalogue (Chrome, format iPhone)', { skip }, () => {
     assert.ok(Math.max(...seen.times) < 100, seen.times.join(', '));
     assert.equal(seen.list[0], 'Château Margaux');
   });
+  test('« Mon inventaire » : les vins plus en stock s\'affichent 40 par 40', async () => {
+    await setup({ catalogue: [entry({ nom: 'Château Margaux', millesime: '2015', couleur: 'rouge', quantite: '6' }), ...Array.from({ length: 45 }, (_, i) => entry({ nom: `Domaine épuisé ${i}`, millesime: '2010', couleur: 'blanc', quantite: '0' }))] });
+    const seen = await page.run(async () => {
+      const I = await import('./js/inventaire.js'); I.showStock();
+      const rows = () => document.querySelectorAll('#stockList .row').length;
+      document.querySelector('[data-act="stock-out"]').click();
+      const first = { rows: rows(), more: document.querySelector('[data-act="stock-out-more"]')?.textContent };
+      document.querySelector('[data-act="stock-out-more"]').click();
+      return { first, all: rows(), more: !!document.querySelector('[data-act="stock-out-more"]') };
+    });
+    assert.deepEqual(seen, { first: { rows: 41, more: 'Voir la suite (5 vins de plus)' }, all: 46, more: false });
+  });
+
   test('« Mon inventaire » : par domaine, vins épuisés repliés, recherche, fiche sans comptabilité, nombre de bouteilles modifiable et gardé', async () => {
     await setup({ catalogue: [
       entry({ nom: 'Château Margaux', millesime: '2015', couleur: 'rouge', appellation: 'Margaux', quantite: '6', extras: [{ label: 'Stock 31/12/2025', valeur: '8' }, { label: 'Achats 2026', valeur: '0' }] }),
