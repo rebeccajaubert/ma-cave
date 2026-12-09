@@ -77,7 +77,7 @@ test('guessPlan : feuilles utilisées ou non', () => {
   const a = plan.sheets[1];
   assert.equal(roleOf(a, 'Domaine'), 'nom');
   assert.equal(roleOf(a, 'PU HT'), 'prix');
-  assert.equal(roleOf(a, 'Quantité'), '');
+  assert.equal(roleOf(a, 'Quantité'), 'quantite');
   assert.equal(roleOf(a, 'Fournisseur'), '');
   assert.equal(roleOf(plan.sheets[3], 'Quantité sortie'), '');
   assert.deepEqual(plan.nomKeys, ['Parcellaire']);
@@ -318,7 +318,7 @@ test('catalogueFromBackup : refuse les données abîmées', () => {
     { id: 'a', nom: 'Château A', couleur: 'rouge', millesime: '2019', champs: 'x', pirate: '<script>', source: 'excel', importId: 'i1', ajout: 5 },
     { id: 'b', nom: 'B', champs: { x1: 'ok', x2: 3, x3: { a: 1 }, autre: 'non' }, prix: 12 },
   ]);
-  assert.deepEqual(out[0], { id: 'a', nom: 'Château A', couleur: 'rouge', millesime: '2019', appellation: '', region: '', cepage: '', apogee: '', prix: '', note: '', commentaire: '', champs: {}, quantite: '', extras: [], source: 'excel', importId: 'i1', ajout: 5 });
+  assert.deepEqual(out[0], { id: 'a', nom: 'Château A', couleur: 'rouge', millesime: '2019', appellation: '', region: '', cepage: '', apogee: '', prix: '', note: '', commentaire: '', champs: {}, quantite: '', source: 'excel', importId: 'i1', ajout: 5 });
   assert.deepEqual(out[1].champs, { x1: 'ok' });
   assert.equal(out[1].prix, '');
   assert.equal(out[1].ajout, 0);
@@ -872,6 +872,13 @@ test('stock : « Stock théorique » et « Stock physique » donnent le nombre d
   assert.equal(roleOf(s, 'Achats 2026'), '');
 });
 
+test('stock : « Quantité », « Nb bouteilles » ou « Stock » d\'une liste de vins donnent le nombre de bouteilles', () => {
+  for (const h of ['Quantité', 'Qté', 'Nb bouteilles', 'Nombre de bouteilles', 'Bouteilles', 'Stock']) assert.equal(rolesOf(['Domaine', 'Millésime', h])[h], 'quantite', h);
+  assert.deepEqual(rolesOf(['Domaine', 'Millésime', 'Stock 31/12/2025', 'Quantité au 31/12/2025']), { Domaine: 'nom', 'Millésime': 'millesime', 'Stock 31/12/2025': '', 'Quantité au 31/12/2025': '' });
+  const r = rolesOf(['Domaine', 'Stock 31/12/2025', 'Stock théorique', 'Stock physique', 'Quantité sortie']);
+  assert.deepEqual(r, { Domaine: 'nom', 'Stock 31/12/2025': '', 'Stock théorique': 'quantite', 'Stock physique': 'comptage', 'Quantité sortie': '' });
+});
+
 test('stock : le comptage passe avant le calcul, sinon le calcul, sinon inconnu', () => {
   const p = importPreview({ sheets: [STOCK_SHEET], plan: guessPlan([STOCK_SHEET]), fiche: DEFAULT_FICHE });
   const by = Object.fromEntries(p.records.map((r) => [r.nom, r.quantite]));
@@ -912,8 +919,8 @@ test('catalogue : quantité et informations lues depuis une sauvegarde, abîmée
   ]);
   assert.deepEqual(out.map((e) => e.quantite), ['6', '', '12', '']);
   assert.deepEqual(out[0].extras, [{ label: 'Achats', valeur: '3' }]);
-  assert.deepEqual(out[1].extras, []);
-  assert.deepEqual(out[3].extras, []);
+  assert.equal(out[1].extras, undefined);
+  assert.equal(out[3].extras, undefined);
 });
 
 test('mergeCatalogue : un vin déjà importé reçoit ses quantités, sans écraser une quantité existante', () => {
@@ -992,7 +999,7 @@ test('stock : le même vin sur deux lignes d\'une feuille additionne ses bouteil
   const p = importPreview({ sheets: [sheet], plan: guessPlan([sheet]), fiche: DEFAULT_FICHE });
   assert.deepEqual(p.records.map((r) => [r.nom, Object.values(r.champs)[0] || '', r.quantite]), [['Denis Carre', '75cl', '10'], ['Denis Carre', '150cl', '2'], ['Zorn', '', '']]);
   const big = { name: 'Cave', rows: [['Domaine', 'Millésime', 'Stock théorique'], ['A', '2019', '900'], ['A', '2019', '800']] };
-  assert.equal(importPreview({ sheets: [big], plan: guessPlan([big]), fiche: DEFAULT_FICHE }).headline, 'J\'ai trouvé 1 vin · 1\u202f700 bouteilles dans la feuille « Cave ».');
+  assert.equal(importPreview({ sheets: [big], plan: guessPlan([big]), fiche: DEFAULT_FICHE }).headline, 'J\'ai trouvé 1 vin · 1\u00a0700 bouteilles dans la feuille « Cave ».');
   assert.match(p.summary, /2 lignes regroupées/);
   assert.equal(p.bottles, 12);
 });
@@ -1073,10 +1080,11 @@ test('textes de l\'import : vins, bouteilles, feuilles, champs gardés', () => {
   assert.equal(importHeadline({ count: 3, bottles: 0, counted: 0, usedSheets: [] }), 'J\'ai trouvé 3 vins.');
   assert.equal(keptText(['Domaine', 'AOC', 'Couleur', 'le nombre de bouteilles']), 'Pour chaque vin, je garde : Domaine, AOC, couleur et le nombre de bouteilles.');
   assert.equal(keptText(['Nom']), 'Pour chaque vin, je garde : Nom.');
+  assert.equal(keptText(['Nom', 'À boire jusqu\'en']), 'Pour chaque vin, je garde : Nom et à boire jusqu\'en.');
   assert.equal(keptText([]), '');
   assert.equal(asideText([]), '');
   assert.equal(bottlesText(0), '0 bouteille');
-  assert.equal(importReplacedMessage(99, 1564), 'Votre inventaire est remplacé par votre fichier : 99 vins · 1\u202f564 bouteilles.');
+  assert.equal(importReplacedMessage(99, 1564), 'Votre inventaire est remplacé par votre fichier : 99 vins · 1\u00a0564 bouteilles.');
   assert.equal(importReplacedMessage(2, 0), 'Votre inventaire est remplacé par votre fichier : 2 vins.');
 });
 

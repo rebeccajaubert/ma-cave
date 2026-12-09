@@ -1215,7 +1215,7 @@ const HEADER_SYNONYMS = [
   ['custom', ['classement', 'format', ...NAME_PART_SYNONYMS]],
   ['ignore', ['fournisseur', 'nom du fournisseur']],
   ['comptage', ['stock physique', 'comptage', 'comptees']],
-  ['quantite', ['stock theorique', 'stock restant', 'stock actuel', 'quantite restante', 'quantite en stock']],
+  ['quantite', ['stock theorique', 'stock restant', 'stock actuel', 'quantite restante', 'quantite en stock', 'quantite', 'qte', 'stock', 'bouteilles', 'nombre de bouteilles', 'nombre bouteilles', 'nb bouteilles', 'nb de bouteilles', 'nombre']],
   ['marker', ['facture', 'quantite sortie', 'date de sortie', 'ecart']],
 ];
 const SINGLE_ROLES = [...STANDARD_ROLES, ...STOCK_ROLES];
@@ -1236,11 +1236,13 @@ const EXACT_BONUS = 100;
 const NAME_PARTS = NAME_PART_SYNONYMS.map((s) => s.split(' '));
 const startsWithWords = (have, want) => want.every((w, i) => have[i] === w);
 
+const isDatedCount = (s, have) => s.kind === 'quantite' && s.words.length === 1 && have.some((w) => /\d/.test(w));
+
 function headerMatch(header) {
   const have = words(header);
   let best = { kind: '', score: 0 };
   for (const s of SYNONYMS) {
-    if (!startsWithWords(have, s.words)) continue;
+    if (!startsWithWords(have, s.words) || isDatedCount(s, have)) continue;
     const score = (have.length === s.words.length ? EXACT_BONUS : 0) + s.words.length;
     if (score > best.score) best = { kind: s.kind, score };
   }
@@ -1606,7 +1608,7 @@ export function mergeCatalogue(current, added, max = CATALOGUE_MAX) {
     if (ids.has(e.id)) {
       const i = at.get(e.id), old = list[i];
       if (old && !hasStockInfo(old) && hasStockInfo(e) && !enriched.includes(old.id)) {
-        list[i] = { ...old, quantite: e.quantite || '', extras: e.extras || [] };
+        list[i] = { ...old, quantite: e.quantite || '' };
         enriched.push(old.id);
       }
       continue;
@@ -1639,16 +1641,19 @@ function cleanExtras(raw) {
 export function catalogueFromBackup(raw) {
   if (!Array.isArray(raw)) return null;
   return raw.filter((e) => isPlainObject(e) && typeof e.nom === 'string' && typeof e.id === 'string' && e.id)
-    .map((e) => ({
-      id: e.id,
-      ...Object.fromEntries(STANDARD_ROLES.map((k) => [k, stringOr(e[k])])),
-      champs: cleanChamps(e.champs),
-      quantite: cleanCount(e.quantite),
-      extras: cleanExtras(e.extras),
-      source: stringOr(e.source, 'excel'),
-      importId: stringOr(e.importId),
-      ajout: Number.isFinite(e.ajout) ? e.ajout : 0,
-    }));
+    .map((e) => {
+      const extras = cleanExtras(e.extras);
+      return {
+        id: e.id,
+        ...Object.fromEntries(STANDARD_ROLES.map((k) => [k, stringOr(e[k])])),
+        champs: cleanChamps(e.champs),
+        quantite: cleanCount(e.quantite),
+        ...(extras.length ? { extras } : {}),
+        source: stringOr(e.source, 'excel'),
+        importId: stringOr(e.importId),
+        ajout: Number.isFinite(e.ajout) ? e.ajout : 0,
+      };
+    });
 }
 
 const SUGGEST_MAX = 6;
@@ -1877,7 +1882,7 @@ export function importPreview({ sheets, plan, refused = [], fiche, catalogueIds 
 
 const EXAMPLES = 3;
 const BOTTLES_LABEL = 'le nombre de bouteilles';
-export const bigNumber = (n) => Number(n).toLocaleString('fr-FR');
+export const bigNumber = (n) => Number(n).toLocaleString('fr-FR').replace(/\s/g, '\u00a0');
 export const bottlesText = (n) => `${bigNumber(n)} ${n > 1 ? 'bouteilles' : 'bouteille'}`;
 
 function keptLabels(layout, keys, plan) {
@@ -1910,7 +1915,7 @@ export function asideText(names) {
 }
 
 export function keptText(labels) {
-  const lower = (l) => (/^\p{Lu}\p{Ll}/u.test(l) ? l[0].toLowerCase() + l.slice(1) : l);
+  const lower = (l) => (/^\p{Lu}(\p{Ll}|\s)/u.test(l) ? l[0].toLowerCase() + l.slice(1) : l);
   const list = (Array.isArray(labels) ? labels : []).map((l, i) => (i ? lower(String(l)) : String(l)));
   if (!list.length) return '';
   const last = list.length > 1 ? ` et ${list[list.length - 1]}` : '';
