@@ -5,6 +5,8 @@ Format inspiré de [Keep a Changelog](https://keepachangelog.com/fr/1.1.0/), ver
 
 ## [Non publié]
 
+## [1.4.0] - 2026-12-11
+
 ### Modifié
 - **Import Excel recentré sur l'inventaire** : l'app ne lit plus que la liste actuelle de vos vins. Les feuilles d'achats, de sorties, de factures, de comparaison, et un ancien stock déjà contenu dans une autre feuille sont laissés de côté. Sur un fichier de suivi comme celui d'exemple : 99 vins et 1 564 bouteilles au lieu de 138 vins et 1 420 bouteilles.
 - **Seulement ce qui décrit le vin** : domaine, couleur, région, appellation, classement, parcellaire, millésime, format… et le nombre de bouteilles. Les colonnes de comptabilité (stocks passés, achats, factures, casse, écarts, fournisseur, notes de facture) ne sont plus importées, et la section « Autres informations de votre fichier » disparaît.
