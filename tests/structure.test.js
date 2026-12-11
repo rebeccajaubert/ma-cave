@@ -55,6 +55,13 @@ test('buildStructureRequest : consigne en tête, échantillon dans la partie don
   assert.equal(buildStructureRequest(sample, { withSchema: false }).generationConfig.responseSchema, undefined);
 });
 
+test('buildStructureRequest : seule la liste des vins possédés aujourd\'hui est demandée, pas l\'historique', () => {
+  const prompt = promptOf(buildStructureRequest(sampleForAi([{ name: 'a', rows: [['Domaine']] }])));
+  assert.match(prompt, /possède aujourd'hui/);
+  for (const w of ['achats', 'sorties', 'factures', 'date passée', 'écarts']) assert.ok(prompt.includes(w), w);
+  assert.ok(!/custom[^\n]*fournisseur/.test(prompt));
+});
+
 test('buildStructureRequest : rien d\'autre que l\'échantillon ne part', () => {
   const r = buildStructureRequest(sampleForAi([{ name: 'Cave', rows: [['a']] }]));
   assert.equal(r.contents[0].parts.length, 2);

@@ -284,7 +284,7 @@ const STRUCTURE_ROLE_LINES = {
   prix: 'le prix d\'une bouteille',
   note: 'une note sur 20',
   commentaire: 'les commentaires ou remarques',
-  custom: 'une autre information utile sur le vin (cuvée, parcellaire, classement, format, fournisseur…)',
+  custom: 'une autre information qui décrit le vin (cuvée, parcellaire, climat, classement, format…)',
 };
 
 const structureSchema = () => ({
@@ -301,11 +301,11 @@ const structurePrompt = () => [
   'Tu analyses un fichier Excel d\'une personne qui veut importer sa cave à vin. Tu reçois, dans le message suivant, un JSON : pour chaque feuille, son « name », son « index » et ses premières lignes (« rows »), numérotées à partir de 0 ; chaque ligne est une liste de cellules, numérotées à partir de 0.',
   'Renvoie un objet JSON avec une liste « sheets » : une entrée par feuille, avec :',
   '- index : l\'index de la feuille, tel que donné',
-  '- use : true si la feuille est une liste de vins de la cave (un vin par ligne) ; false pour des factures, des sorties, des comparatifs, des totaux ou autre chose',
+  '- use : true seulement si la feuille est la liste des vins que la personne possède aujourd\'hui (inventaire, cave, stock actuel : un vin par ligne). false pour les achats, les ventes, les sorties, les factures, les mouvements, un stock à une date passée, les comparaisons ou écarts entre deux fichiers, les totaux ou autre chose. Si plusieurs feuilles se complètent (par exemple une par couleur), mets-les toutes à true ; si une feuille reprend les mêmes vins qu\'une autre à une date plus ancienne, mets-la à false.',
   '- headerRow : le numéro de la ligne qui contient les titres des colonnes',
   '- columns : pour chaque colonne utile, son index (« index ») et son rôle (« role ») parmi :',
   ...Object.entries(STRUCTURE_ROLE_LINES).map(([k, v]) => `  - ${k} : ${v}`),
-  '  - chaîne vide : colonne à ne pas importer (quantité, stock, totaux, références…)',
+  '  - chaîne vide : colonne à ne pas importer (quantité, stock, achats, sorties, factures, fournisseur, dates, montants, écarts, totaux, références…)',
   '  Un même rôle (sauf « custom ») ne sert qu\'à une seule colonne.',
   '- nameColumns : les index des colonnes « custom » dont la valeur complète le nom affiché du vin (par exemple la cuvée ou le parcellaire) ; liste vide s\'il n\'y en a pas.',
   'Ne devine pas : si tu n\'es pas sûr d\'une feuille, mets use à false.',

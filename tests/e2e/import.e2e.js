@@ -16,7 +16,9 @@ const HELPERS = `
   window.__feed = (name, b64, type = '') => window.__feedFile(new File([Uint8Array.from(atob(b64), (c) => c.charCodeAt(0))], name, { type }));
   window.__confirm = () => window.__until(() => document.getElementById('excelConfirm'));
   window.__message = async () => (await window.__until(() => document.querySelector('#excelMessage .scan'))).textContent;
-  window.__importNow = () => document.querySelector('#excelConfirm [data-act="excel-import"]').click();
+  window.__importNow = (mode = 'add') => document.querySelector('#excelConfirm [data-act="excel-import"][data-mode="' + mode + '"]').click();
+  window.__detail = () => { document.querySelector('#excelConfirm [data-act="excel-detail"]').click(); return window.__until(() => document.querySelector('#excelConfirm.xl-detail')); };
+  window.__simple = () => { document.querySelector('#excelConfirm [data-act="excel-simple"]').click(); return window.__until(() => document.querySelector('#excelConfirm.xl-simple')); };
   window.__catalogue = () => new Promise((res, rej) => {
     const r = indexedDB.open('cave-catalogue');
     r.onerror = () => rej(r.error);
@@ -49,18 +51,22 @@ const OWNER_SHEETS = [
     ['Château Lynch-Bages', '', 'Pauillac', 'Bordeaux', 2016, 'Rouge', 'Cinquième grand cru classé', 6, 95, 2040],
     [],
     ['Total', '', '', '', '', '', '', 11, '', '']] },
-  { name: 'Achats 2024', rows: [...TITLES, HEADER,
-    ['Château Margaux', '', 'Margaux', 'Bordeaux', 2015, 'Rouge', 'Premier grand cru classé', 1, 460, 2045],
+  { name: 'Cave (suite)', rows: [...TITLES, HEADER,
     ['Château d\'Yquem', '', 'Sauternes', 'Bordeaux', 2009, 'Liquoreux', 'Premier cru supérieur', 1, 300, 2060],
     ['Domaine de la Janasse', 'Vieilles Vignes', 'Châteauneuf-du-Pape', 'Vallée du Rhône', 2017, 'Rouge', '', 2, 55, 2032]] },
+  { name: 'Achats 2024', rows: [...TITLES, HEADER,
+    ['Château Margaux', '', 'Margaux', 'Bordeaux', 2015, 'Rouge', 'Premier grand cru classé', 1, 460, 2045],
+    ['Château Latour', '', 'Pauillac', 'Bordeaux', 2010, 'Rouge', 'Premier grand cru classé', 6, 600, 2050]] },
   { name: 'Factures', rows: [['Facture', 'Date', 'Fournisseur', 'Montant'], ['F-001', '12/03/2024', 'Cave Dupont', 1250]] },
 ];
 const OWNER = b64(makeXlsx(OWNER_SHEETS, { deflate: true }));
 const IMPORTED_FICHE = setNameField(addCustomField(addCustomField(renameField(DEFAULT_FICHE, 'nom', 'Domaine'), 'Parcellaire'), 'Classement'), 'x1', true);
 const OWNER_WINES = ['Château d\'Yquem', 'Château Lynch-Bages', 'Château Margaux', 'Domaine de la Janasse', 'Domaine Leflaive'];
+const OWNER_HEADLINE = 'J\'ai trouvé 5 vins · 14 bouteilles dans 2 feuilles.';
+const OWNER_SUMMARY = '5 vins trouvés dans 2 feuilles. 2 lignes ignorées, sans nom de vin (lignes vides, titres, frais, totaux).';
 
 const entry = (fields) => {
-  const e = { nom: '', couleur: '', millesime: '', apogee: '', appellation: '', region: '', cepage: '', prix: '', note: '', commentaire: '', champs: {}, quantite: '', extras: [], source: 'excel', importId: 'excel-1', ajout: 1, ...fields };
+  const e = { nom: '', couleur: '', millesime: '', apogee: '', appellation: '', region: '', cepage: '', prix: '', note: '', commentaire: '', champs: {}, quantite: '', source: 'excel', importId: 'excel-1', ajout: 1, ...fields };
   return { ...e, id: catalogueId(e) };
 };
 const FIRST = ['Clos', 'Domaine', 'Château', 'Mas', 'Maison'], SECOND = ['Bel', 'Haut', 'Grand', 'Petit', 'Vieux', 'Saint', 'Beau', 'Mont'];
@@ -132,28 +138,45 @@ describe('import Excel et catalogue (Chrome, format iPhone)', { skip }, () => {
       window.__calls = 0; window.fetch = async () => { window.__calls++; throw new Error('pas de réseau'); };
       window.__feed('Ma cave.xlsx', file); await window.__confirm();
       const c = document.getElementById('excelConfirm');
-      return {
+      const simple = {
         title: document.getElementById('sheetTitle').textContent,
-        summary: c.querySelector('.xl-sum').textContent,
-        sheets: [...c.querySelectorAll('[data-act="excel-sheet"]')].map((b) => [b.closest('label').querySelector('b').textContent, b.checked, b.closest('label').querySelector('small').textContent]),
-        added: [...c.querySelectorAll('.xl-col.new .xl-col-t')].map((x) => `${x.querySelector('b').textContent} ${x.querySelector('span').textContent}`),
-        off: [...c.querySelectorAll('.xl-col.off .xl-col-t b')].map((b) => b.textContent),
-        name: c.querySelector('.xl-name').textContent,
-        preview: [...c.querySelectorAll('.xl-preview .n')].map((n) => n.textContent),
-        importButtons: c.querySelectorAll('[data-act="excel-import"]').length,
-        tip: !!c.textContent.includes('Astuce'),
-        calls: window.__calls,
+        headline: c.querySelector('.xl-sum').textContent,
+        help: [...c.querySelectorAll('p.help')].map((p) => p.textContent),
+        examples: [...c.querySelectorAll('.xl-preview .row')].map((r) => r.innerText.replace(/\s+/g, ' ').trim()),
+        buttons: [...c.querySelectorAll('button')].map((b) => b.textContent),
+        columns: c.querySelectorAll('.xl-col').length,
       };
+      const d = await window.__detail();
+      const detail = {
+        title: document.getElementById('sheetTitle').textContent,
+        summary: d.querySelector('.xl-sum').textContent,
+        sheets: [...d.querySelectorAll('[data-act="excel-sheet"]')].map((b) => [b.closest('label').querySelector('b').textContent, b.checked, b.closest('label').querySelector('small').textContent]),
+        added: [...d.querySelectorAll('.xl-col.new .xl-col-t')].map((x) => `${x.querySelector('b').textContent} ${x.querySelector('span').textContent}`),
+        off: [...d.querySelectorAll('.xl-col.off .xl-col-t b')].map((b) => b.textContent),
+        name: d.querySelector('.xl-name').textContent,
+        importButtons: d.querySelectorAll('[data-act="excel-import"]').length,
+        tip: !!d.textContent.includes('Astuce'),
+      };
+      await window.__simple();
+      return { simple, detail, calls: window.__calls };
     }, OWNER);
-    assert.equal(screen.title, 'Voici ce que j\'ai compris');
-    assert.equal(screen.summary, '5 vins trouvés dans 2 feuilles. 1 ligne regroupée avec une autre : le même vin revenait plusieurs fois. 2 lignes ignorées, sans nom de vin (lignes vides, titres, frais, totaux).');
-    assert.deepEqual(screen.sheets, [['Cave', true, '3 vins'], ['Achats 2024', true, '3 vins'], ['Factures', false, 'aucun vin reconnu']]);
-    assert.deepEqual(screen.added, ['Parcellaire → nouveau champ « Parcellaire »', 'Classement → nouveau champ « Classement »']);
-    assert.deepEqual(screen.off, []);
-    assert.equal(screen.name, 'Nom affiché : Domaine – Parcellaire');
-    assert.deepEqual(screen.preview, ['Château Margaux', 'Domaine Leflaive – Les Pucelles', 'Château Lynch-Bages']);
-    assert.equal(screen.importButtons, 2);
-    assert.ok(screen.tip, 'sans clé, l\'astuce de la lecture automatique est affichée');
+    assert.equal(screen.simple.title, 'Voici ce que j\'ai compris');
+    assert.equal(screen.simple.headline, OWNER_HEADLINE);
+    assert.deepEqual(screen.simple.examples, ['Château Margaux 2015 · Margaux · Bordeaux ×3', 'Domaine Leflaive – Les Pucelles 2018 · Puligny-Montrachet · Bourgogne ×2', 'Château Lynch-Bages 2016 · Pauillac · Bordeaux ×6']);
+    assert.deepEqual(screen.simple.help, [
+      'Pour chaque vin, je garde : Domaine, couleur, millésime, à boire jusqu\'en, appellation, région, prix (€), parcellaire, classement et le nombre de bouteilles.',
+      'Feuilles laissées de côté (historique, achats, comparaisons…) : « Achats 2024 », « Factures ».',
+    ]);
+    assert.deepEqual(screen.simple.buttons, ['Importer', 'Annuler', 'Corriger ce que j\'ai compris']);
+    assert.equal(screen.simple.columns, 0, 'le détail des colonnes n\'est pas sur le premier écran');
+    assert.equal(screen.detail.title, 'Corriger ce que j\'ai compris');
+    assert.equal(screen.detail.summary, OWNER_SUMMARY);
+    assert.deepEqual(screen.detail.sheets, [['Cave', true, '3 vins'], ['Cave (suite)', true, '2 vins'], ['Achats 2024', false, '2 vins'], ['Factures', false, 'aucun vin reconnu']]);
+    assert.deepEqual(screen.detail.added, ['Parcellaire → nouveau champ « Parcellaire »', 'Classement → nouveau champ « Classement »']);
+    assert.deepEqual(screen.detail.off, []);
+    assert.equal(screen.detail.name, 'Nom affiché : Domaine – Parcellaire');
+    assert.equal(screen.detail.importButtons, 0);
+    assert.ok(screen.detail.tip, 'sans clé, l\'astuce de la lecture automatique est affichée');
     assert.equal(screen.calls, 0, 'sans clé, rien n\'est envoyé à Google');
     assert.equal(await page.run(() => window.__fiche()), null, 'rien n\'est écrit avant « Importer »');
 
@@ -169,7 +192,7 @@ describe('import Excel et catalogue (Chrome, format iPhone)', { skip }, () => {
     const stored = await page.run(() => window.__catalogue());
     assert.deepEqual(stored.map((e) => e.nom).sort(), [...OWNER_WINES].sort());
     const margaux = stored.find((e) => e.nom === 'Château Margaux');
-    assert.deepEqual({ ...margaux, importId: '', ajout: 0 }, { id: margaux.id, nom: 'Château Margaux', couleur: 'rouge', millesime: '2015', apogee: '2045', appellation: 'Margaux', region: 'Bordeaux', cepage: '', prix: '450', note: '', commentaire: '', champs: { x2: 'Premier grand cru classé' }, quantite: '', extras: [{ label: 'Cave · Quantité', valeur: '3' }, { label: 'Achats 2024 · Quantité', valeur: '1' }], source: 'excel', importId: '', ajout: 0 });
+    assert.deepEqual({ ...margaux, importId: '', ajout: 0 }, { id: margaux.id, nom: 'Château Margaux', couleur: 'rouge', millesime: '2015', apogee: '2045', appellation: 'Margaux', region: 'Bordeaux', cepage: '', prix: '450', note: '', commentaire: '', champs: { x2: 'Premier grand cru classé' }, quantite: '3', source: 'excel', importId: '', ajout: 0 });
     assert.deepEqual(stored.find((e) => e.nom === 'Domaine Leflaive').champs, { x1: 'Les Pucelles', x2: 'Premier cru' });
     assert.equal(stored.find((e) => e.nom === 'Château d\'Yquem').couleur, 'liquoreux');
     assert.equal(stored.find((e) => e.nom === 'Domaine de la Janasse').region, 'Vallée du Rhône');
@@ -210,13 +233,64 @@ describe('import Excel et catalogue (Chrome, format iPhone)', { skip }, () => {
     const second = await page.run(async (file) => {
       document.querySelector('#excelMessage [data-act="excel-cancel"]').click();
       window.__feed('Ma cave.xlsx', file); await window.__confirm();
-      const summary = document.querySelector('#excelConfirm .xl-sum').textContent;
-      window.__importNow(); return { summary, message: await window.__message() };
+      const c = document.getElementById('excelConfirm');
+      const headline = c.querySelector('.xl-sum').textContent, have = c.querySelector('p.help:last-of-type').textContent;
+      const buttons = [...c.querySelectorAll('[data-act="excel-import"]')].map((b) => b.textContent);
+      const summary = (await window.__detail()).querySelector('.xl-sum').textContent;
+      await window.__simple();
+      window.__importNow('add'); return { headline, have, buttons, summary, message: await window.__message() };
     }, OWNER);
-    assert.equal(second.summary, '5 vins trouvés dans 2 feuilles. 1 ligne regroupée avec une autre : le même vin revenait plusieurs fois. 2 lignes ignorées, sans nom de vin (lignes vides, titres, frais, totaux). Ils sont tous déjà dans votre catalogue.');
+    assert.equal(second.headline, OWNER_HEADLINE);
+    assert.equal(second.have, 'Vous avez déjà 5 vins dans votre inventaire.');
+    assert.deepEqual(second.buttons, ['Remplacer mon inventaire par ce fichier', 'Ajouter seulement les nouveaux vins']);
+    assert.equal(second.summary, `${OWNER_SUMMARY} Ils sont tous déjà dans votre catalogue.`);
     assert.equal(second.message, 'Ces vins sont déjà dans votre catalogue.');
     assert.deepEqual(await catalogueIds(), ids);
     assert.deepEqual(await page.run(() => window.__fiche()), fiche);
+  });
+
+  test('« Remplacer mon inventaire par ce fichier » : demande, remplace vins et nombres, nettoie l\'ancien import ; « Annuler » remet tout', async () => {
+    const old = [
+      entry({ nom: 'Château Margaux', millesime: '2015', couleur: 'rouge', quantite: '9', champs: { x9: 'Angel Wine' }, extras: [{ label: 'Achats 2026 · Facture', valeur: 'F1' }] }),
+      entry({ nom: 'Domaine Jamet', millesime: '2013', couleur: 'rouge', quantite: '0' }),
+    ];
+    await setup({ catalogue: old });
+    const before = await page.run(() => window.__catalogue());
+    const refused = await page.run(async (file) => {
+      window.__feed('Ma cave.xlsx', file); await window.__confirm();
+      window.__importNow('replace');
+      const text = await window.__dialog('dialogCancel');
+      return { text, still: !!document.getElementById('excelConfirm') };
+    }, OWNER);
+    assert.deepEqual(refused, { text: 'Remplacer les 2 vins de votre inventaire par les 5 vins du fichier ? Les nombres de bouteilles seront ceux du fichier. Les bouteilles rangées dans la cave ne sont pas touchées.', still: true });
+    assert.deepEqual(await page.run(() => window.__catalogue()), before, 'rien ne change tant que l\'on n\'a pas dit oui');
+    const done = await page.run(async () => {
+      window.__importNow('replace'); await window.__dialog('dialogOk');
+      return { message: await window.__message(), undo: document.getElementById('undoText').textContent };
+    });
+    assert.deepEqual(done, { message: 'Votre inventaire est remplacé par votre fichier : 5 vins · 14 bouteilles.', undo: 'Inventaire remplacé' });
+    const now = await page.run(() => window.__catalogue());
+    assert.deepEqual(now.map((e) => e.nom).sort(), [...OWNER_WINES].sort());
+    assert.equal(now.find((e) => e.nom === 'Château Margaux').quantite, '3');
+    assert.ok(now.every((e) => !('extras' in e)), 'plus d\'informations de comptabilité');
+    assert.deepEqual(await page.run(() => window.__fiche()), IMPORTED_FICHE);
+    const undone = await page.run(async () => {
+      document.getElementById('undoBtn').click();
+      await window.__until(() => document.getElementById('toast').textContent === 'Inventaire remis comme avant');
+      return { cat: await window.__catalogue(), fiche: window.__fiche() };
+    });
+    assert.deepEqual(undone.cat, before);
+    assert.deepEqual(undone.fiche.fields, DEFAULT_FICHE.fields);
+
+    const csv = Buffer.from('Domaine;Millésime;Appellation\r\nChâteau Fombrauge;2016;Saint-Émilion\r\n', 'utf8');
+    const noCount = await page.run(async (data) => {
+      document.querySelector('#excelMessage [data-act="excel-cancel"]')?.click();
+      window.__feed('liste.csv', data, 'text/csv'); await window.__confirm();
+      window.__importNow('replace');
+      return window.__dialog('dialogCancel');
+    }, b64(csv));
+    assert.equal(noCount, 'Remplacer les 2 vins de votre inventaire par le vin du fichier ? Ce fichier n\'indique aucun nombre de bouteilles : ceux de votre inventaire seront effacés. Les bouteilles rangées dans la cave ne sont pas touchées.');
+    assert.deepEqual(await page.run(() => window.__catalogue()), before);
   });
 
   test('suggestions dans la fiche après l\'import : remplir, ne pas écraser, millésime différent, aucun résultat', async () => {
@@ -280,30 +354,34 @@ describe('import Excel et catalogue (Chrome, format iPhone)', { skip }, () => {
     const big = { name: `Notes très longues ${'n'.repeat(60)}`, rows: Array.from({ length: 40 }, (_, r) => Array.from({ length: 35 }, (_, c) => `L${r}C${c}-${'y'.repeat(50)}`)) };
     const file = b64(makeXlsx([...OWNER_SHEETS, big], { deflate: true }));
     const sheetPlan = (index) => ({ index, use: true, headerRow: 7, columns: [[0, 'nom'], [1, 'custom'], [2, 'appellation'], [3, 'region'], [4, 'millesime'], [5, 'couleur'], [6, ''], [7, ''], [8, 'prix'], [9, 'apogee']].map(([i, role]) => ({ index: i, role })), nameColumns: [1] });
-    const answer = { sheets: [sheetPlan(0), sheetPlan(1), { index: 2, use: false, headerRow: 0, columns: [], nameColumns: [] }, { index: 3, use: false, headerRow: 0, columns: [], nameColumns: [] }] };
+    const answer = { sheets: [sheetPlan(0), sheetPlan(1), { index: 2, use: false, headerRow: 0, columns: [], nameColumns: [] }, { index: 3, use: false, headerRow: 0, columns: [], nameColumns: [] }, { index: 4, use: false, headerRow: 0, columns: [], nameColumns: [] }] };
     await setup({ ls: { 'cave-gemini-key': `AIza${'T'.repeat(35)}` } });
     const seen = await page.run(async (file, answer) => {
       window.__bodies = [];
       window.fetch = async (url, opts) => { window.__bodies.push({ url, body: opts.body, consent: document.querySelector('#excelBusy .help')?.textContent }); return new Response(JSON.stringify({ candidates: [{ content: { parts: [{ text: JSON.stringify(answer) }] } }] }), { status: 200, headers: { 'content-type': 'application/json' } }); };
       window.__feed('Ma cave.xlsx', file);
-      const c = await window.__confirm();
-      return { consent: window.__bodies[0]?.consent, note: c.querySelector('.xl-note')?.textContent ?? '', added: [...c.querySelectorAll('.xl-col.new .xl-col-t b')].map((b) => b.textContent), off: [...c.querySelectorAll('.xl-col.off .xl-col-t b')].map((b) => b.textContent), tip: c.textContent.includes('Astuce'), bodies: window.__bodies };
+      const note = (await window.__confirm()).querySelector('.xl-note')?.textContent ?? '';
+      const c = await window.__detail();
+      const seen = { consent: window.__bodies[0]?.consent, note, added: [...c.querySelectorAll('.xl-col.new .xl-col-t b')].map((b) => b.textContent), off: [...c.querySelectorAll('.xl-col.off .xl-col-t b')].map((b) => b.textContent), stock: [...c.querySelectorAll('.xl-col.stock .xl-col-t b')].map((b) => b.textContent), tip: c.textContent.includes('Astuce'), bodies: window.__bodies };
+      await window.__simple();
+      return seen;
     }, file, answer);
     assert.equal(seen.consent, 'Pour comprendre votre fichier, les noms des feuilles, les noms de colonnes et quelques lignes sont envoyés à Google.');
     assert.equal(seen.note, '');
     assert.deepEqual(seen.added, ['Parcellaire']);
     assert.deepEqual(seen.off.sort(), ['Classement']);
+    assert.deepEqual(seen.stock, ['Quantité'], 'la colonne du nombre de bouteilles est reprise des règles quand l\'IA ne la donne pas');
     assert.equal(seen.tip, false);
     assert.equal(seen.bodies.length, 1);
     assert.match(seen.bodies[0].url, /^https:\/\/generativelanguage\.googleapis\.com\//);
     const sample = JSON.parse(JSON.parse(seen.bodies[0].body).contents[0].parts[1].text);
-    assert.equal(sample.length, 4);
+    assert.equal(sample.length, 5);
     for (const s of sample) {
       assert.ok(s.name.length <= 40, s.name);
       assert.ok(s.rows.length <= 12, `${s.name} : ${s.rows.length} lignes`);
       for (const row of s.rows) { assert.ok(row.length <= 30); for (const cell of row) assert.ok(cell.length <= 40, cell); }
     }
-    assert.equal(sample[3].rows.length, 12); assert.equal(sample[3].rows[0].length, 30);
+    assert.equal(sample[4].rows.length, 12); assert.equal(sample[4].rows[0].length, 30);
     assert.ok(!seen.bodies[0].body.includes('L12C0-'), 'aucune ligne au-delà de la douzième n\'est envoyée');
     const done = await page.run(async () => { window.__importNow(); return window.__message(); });
     assert.equal(done, '5 vins ajoutés à votre catalogue.');
@@ -315,8 +393,11 @@ describe('import Excel et catalogue (Chrome, format iPhone)', { skip }, () => {
     const junk = await page.run(async (file) => {
       window.__calls = 0;
       window.fetch = async () => { window.__calls++; return new Response(JSON.stringify({ candidates: [{ content: { parts: [{ text: 'Voici votre fichier : bonne dégustation !' }] } }] }), { status: 200, headers: { 'content-type': 'application/json' } }); };
-      window.__feed('Ma cave.xlsx', file); const c = await window.__confirm();
-      return { note: c.querySelector('.xl-note')?.textContent, added: [...c.querySelectorAll('.xl-col.new .xl-col-t b')].map((b) => b.textContent), calls: window.__calls };
+      window.__feed('Ma cave.xlsx', file); const note = (await window.__confirm()).querySelector('.xl-note')?.textContent;
+      const c = await window.__detail();
+      const seen = { note, added: [...c.querySelectorAll('.xl-col.new .xl-col-t b')].map((b) => b.textContent), calls: window.__calls };
+      await window.__simple();
+      return seen;
     }, OWNER);
     assert.equal(junk.note, 'Je n\'ai pas pu lire la structure de votre fichier avec l\'IA : j\'utilise mes propres règles.');
     assert.deepEqual(junk.added, ['Parcellaire', 'Classement']);
@@ -330,7 +411,7 @@ describe('import Excel et catalogue (Chrome, format iPhone)', { skip }, () => {
       const c = await window.__confirm();
       return { note: c.querySelector('.xl-note')?.textContent ?? '', summary: c.querySelector('.xl-sum').textContent };
     }, OWNER);
-    assert.deepEqual(skipped, { note: '', summary: '5 vins trouvés dans 2 feuilles. 1 ligne regroupée avec une autre : le même vin revenait plusieurs fois. 2 lignes ignorées, sans nom de vin (lignes vides, titres, frais, totaux).' });
+    assert.deepEqual(skipped, { note: '', summary: OWNER_HEADLINE });
   });
 
   test('fichiers impossibles à lire : un message en français pour chacun, le catalogue n\'est pas touché ; un CSV « ; » en windows-1252 s\'importe', async () => {
@@ -364,7 +445,7 @@ describe('import Excel et catalogue (Chrome, format iPhone)', { skip }, () => {
     const done = await page.run(async (data) => {
       window.__feed('cave.csv', data, 'text/csv'); const c = await window.__confirm();
       const preview = [...c.querySelectorAll('.xl-preview .n')].map((n) => n.textContent);
-      window.__importNow(); return { preview, message: await window.__message() };
+      window.__importNow('add'); return { preview, message: await window.__message() };
     }, b64(csv));
     assert.deepEqual(done.preview, ['Château Fombrauge', 'Domaine Huët']);
     assert.equal(done.message, '2 vins ajoutés à votre catalogue.');
@@ -577,7 +658,7 @@ describe('import Excel et catalogue (Chrome, format iPhone)', { skip }, () => {
       const M = await import('./js/menu.js'); M.showMenu();
       return { summary, tag: !!document.querySelector('[data-act="excel-start"] .crow-new'), essai: localStorage.getItem('cave-excel-essai') };
     });
-    assert.deepEqual(seen, { summary: '5 vins trouvés dans 2 feuilles. 1 ligne regroupée avec une autre : le même vin revenait plusieurs fois. 2 lignes ignorées, sans nom de vin (lignes vides, titres, frais, totaux).', tag: false, essai: '1' });
+    assert.deepEqual(seen, { summary: OWNER_HEADLINE, tag: false, essai: '1' });
   });
 
   test('« Mon catalogue » : « Vider le catalogue » demande, vide, et « Annuler » le remet', async () => {
@@ -653,19 +734,37 @@ describe('import Excel et catalogue (Chrome, format iPhone)', { skip }, () => {
     assert.ok(Math.max(...seen.times) < 100, seen.times.join(', '));
     assert.equal(seen.list[0], 'Château Margaux');
   });
-  test('« Mon inventaire » : liste, recherche, fiche en lecture, nombre de bouteilles modifiable et gardé', async () => {
+  test('« Mon inventaire » : les vins plus en stock s\'affichent 40 par 40', async () => {
+    await setup({ catalogue: [entry({ nom: 'Château Margaux', millesime: '2015', couleur: 'rouge', quantite: '6' }), ...Array.from({ length: 45 }, (_, i) => entry({ nom: `Domaine épuisé ${i}`, millesime: '2010', couleur: 'blanc', quantite: '0' }))] });
+    const seen = await page.run(async () => {
+      const I = await import('./js/inventaire.js'); I.showStock();
+      const rows = () => document.querySelectorAll('#stockList .row').length;
+      document.querySelector('[data-act="stock-out"]').click();
+      const first = { rows: rows(), more: document.querySelector('[data-act="stock-out-more"]')?.textContent };
+      document.querySelector('[data-act="stock-out-more"]').click();
+      return { first, all: rows(), more: !!document.querySelector('[data-act="stock-out-more"]') };
+    });
+    assert.deepEqual(seen, { first: { rows: 41, more: 'Voir la suite (5 vins de plus)' }, all: 46, more: false });
+  });
+
+  test('« Mon inventaire » : par domaine, vins épuisés repliés, recherche, fiche sans comptabilité, nombre de bouteilles modifiable et gardé', async () => {
     await setup({ catalogue: [
-      entry({ nom: 'Château Margaux', millesime: '2015', couleur: 'rouge', region: 'Bordeaux', quantite: '6', extras: [{ label: 'Stock 31/12/2025', valeur: '8' }, { label: 'Achats 2026', valeur: '0' }] }),
-      entry({ nom: 'Domaine Leflaive', millesime: '2020', couleur: 'blanc', region: 'Bourgogne', quantite: '', extras: [] }),
+      entry({ nom: 'Château Margaux', millesime: '2015', couleur: 'rouge', appellation: 'Margaux', quantite: '6', extras: [{ label: 'Stock 31/12/2025', valeur: '8' }, { label: 'Achats 2026', valeur: '0' }] }),
+      entry({ nom: 'Château Margaux', millesime: '2010', couleur: 'rouge', appellation: 'Margaux', quantite: '4' }),
+      entry({ nom: 'Domaine Leflaive', millesime: '2020', couleur: 'blanc', region: 'Bourgogne', quantite: '' }),
+      entry({ nom: 'Château Latour', millesime: '2010', couleur: 'rouge', appellation: 'Pauillac', quantite: '0' }),
     ] });
     const seen = await page.run(async () => {
       const I = await import('./js/inventaire.js'); I.showStock();
-      const rows = () => [...document.querySelectorAll('#stockList .row')].map((r) => r.textContent.replace(/\s+/g, ' ').trim());
-      const first = { sum: document.getElementById('stockSum').textContent, rows: rows() };
-      const search = document.getElementById('stockSearch'); search.value = 'bourgogne'; search.dispatchEvent(new Event('input', { bubbles: true }));
-      const found = rows();
+      const clean = (el) => el.innerText.replace(/\s+/g, ' ').trim();
+      const view = () => ({ heads: [...document.querySelectorAll('#stockList .stock-head')].map(clean), rows: [...document.querySelectorAll('#stockList .row')].map(clean), dots: [...document.querySelectorAll('#stockList .row .dot')].map((d) => d.style.background) });
+      const first = { sum: document.getElementById('stockSum').textContent, ...view(), outBtn: clean(document.querySelector('[data-act="stock-out"]')) };
+      document.querySelector('[data-act="stock-out"]').click();
+      const opened = view();
+      const search = document.getElementById('stockSearch'); search.value = 'latour'; search.dispatchEvent(new Event('input', { bubbles: true }));
+      const found = view();
       search.value = ''; search.dispatchEvent(new Event('input', { bubbles: true }));
-      [...document.querySelectorAll('#stockList .row')].find((r) => r.textContent.includes('Margaux')).click();
+      [...document.querySelectorAll('#stockList .row')].find((r) => r.textContent.includes('2015')).click();
       const detail = document.getElementById('stockDetail').textContent.replace(/\s+/g, ' ');
       document.querySelector('[data-act="stock-plus"]').click();
       await window.__until(() => document.querySelector('.stock-n b').textContent === '7');
@@ -673,15 +772,22 @@ describe('import Excel et catalogue (Chrome, format iPhone)', { skip }, () => {
       await window.__until(() => document.querySelector('.stock-n b').textContent === '6');
       document.querySelector('[data-act="stock-minus"]').click();
       await window.__until(() => document.querySelector('.stock-n b').textContent === '5');
-      return { first, found, detail, stored: (await window.__catalogue()).map((e) => [e.nom, e.quantite]) };
+      document.querySelector('[data-act="stock-back"]').click();
+      const back = view();
+      return { first, opened, found, detail, back, stored: (await window.__catalogue()).map((e) => [e.nom, e.millesime, e.quantite]) };
     });
-    assert.match(seen.first.sum, /2 vins · 6 bouteilles · nombre inconnu pour 1 vin/);
-    assert.equal(seen.first.rows.length, 2);
-    assert.match(seen.first.rows[0], /Château Margaux.*×6/);
-    assert.match(seen.first.rows[1], /Leflaive.*\?/);
-    assert.equal(seen.found.length, 1);
-    assert.match(seen.found[0], /Leflaive/);
-    assert.match(seen.detail, /Stock 31\/12\/2025\s*8/);
-    assert.ok(seen.stored.some(([nom, q]) => nom === 'Château Margaux' && q === '5'), JSON.stringify(seen.stored));
+    assert.equal(seen.first.sum, '3 vins · 10 bouteilles · nombre inconnu pour 1 vin · 1 vin plus en stock');
+    assert.deepEqual(seen.first.heads, ['Château Margaux 2 vins · 10 bouteilles', 'Domaine Leflaive 1 vin']);
+    assert.deepEqual(seen.first.rows, ['Margaux 2010 ×4', 'Margaux 2015 ×6', 'Domaine Leflaive 2020 ?']);
+    assert.equal(seen.first.dots.length, 3);
+    assert.ok(seen.first.dots.every(Boolean), 'chaque vin a sa pastille de couleur');
+    assert.equal(seen.first.outBtn, 'Plus en stock (1)');
+    assert.deepEqual(seen.opened.heads, ['Château Margaux 2 vins · 10 bouteilles', 'Domaine Leflaive 1 vin', 'Château Latour 1 vin']);
+    assert.equal(seen.opened.rows.at(-1), 'Pauillac 2010 ×0');
+    assert.deepEqual(seen.found.rows, ['Pauillac 2010 ×0'], 'la recherche trouve aussi les vins plus en stock');
+    assert.doesNotMatch(seen.detail, /Stock 31\/12\/2025|Autres informations/);
+    assert.match(seen.detail, /Millésime\s*2015/);
+    assert.ok(seen.back.heads.includes('Château Latour 1 vin'), 'retour à la liste : « Plus en stock » reste ouvert');
+    assert.ok(seen.stored.some(([nom, an, q]) => nom === 'Château Margaux' && an === '2015' && q === '5'), JSON.stringify(seen.stored));
   });
 });
