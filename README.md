@@ -6,6 +6,12 @@ Application web installable (PWA) : pas d'App Store, pas de compte, gratuite. Le
 
 **Version actuelle : voir [CHANGELOG.md](CHANGELOG.md)** · **En ligne : <https://rebeccajaubert.github.io/ma-cave/>**
 
+| La cave en 3D | Rechercher un vin | Ouvrir une case | La fiche d'une bouteille |
+| :---: | :---: | :---: | :---: |
+| <img src="docs/captures/vue-ensemble.png" width="200" alt="Vue 3D de la cave avec ses quatre casiers"> | <img src="docs/captures/recherche.png" width="200" alt="Recherche « yquem » : trois résultats avec leur emplacement"> | <img src="docs/captures/case.png" width="200" alt="Une case ouverte avec les bouteilles empilées et leur liste"> | <img src="docs/captures/fiche.png" width="200" alt="Fiche d'une bouteille : millésime, région, prix, note et commentaire"> |
+
+*Captures faites avec des bouteilles d'exemple.*
+
 ## Fonctionnalités
 
 - **Vue d'ensemble** de la cave façon plan d'architecte, puis **casiers de face** (boutons en bas, un par casier ; à partir de 5 casiers, « Casiers ▴ » ouvre leur liste).
@@ -174,6 +180,7 @@ Ajouter `?debug` à l'adresse expose `window.__cave` pour les tests dans le navi
 | `js/scan.js` | Lecture automatique via Gemini : étiquette (photo), description à la voix ou écrite, et structure d'un fichier Excel (échantillon envoyé, validation du plan reçu) ; clé, requêtes, validation des réponses |
 | `version.js` | Numéro de version, source unique |
 | `sw.js`, `manifest.webmanifest`, `icons/` | Mode hors-ligne et installation iPhone |
+| `docs/captures/` | Captures d'écran affichées en haut de ce README |
 | `vendor/` | Three.js (copie locale, licence MIT) |
 | `tests/` | Tests `node --test` : la logique pure (`tests/*.test.js`, `npm test`, dont `correction.test.js` et `vocab.test.js` pour la correction des noms) et, dans `tests/e2e/`, des scénarios dans Chrome sans écran (`npm run test:e2e`) : démarrage depuis un réglage v4, casiers tournés, éditeur de disposition, ajout / retrait de casier, sauvegarde et restauration, fiche modulable (`fiche.e2e.js` : champs ajoutés, champs cachés, écran « Ma fiche », sauvegardes), import Excel et catalogue (`import.e2e.js` : fichier à plusieurs feuilles, confirmation, annulation, suggestions, IA simulée, fichiers illisibles, sauvegardes, annonce et menu, catalogue plein, rapidité avec 5 000 vins). Les fichiers Excel des tests sont fabriqués par `tests/helpers/makeXlsx.js`. Ils pilotent Chrome par le protocole DevTools, sans dépendance. |
 | `.github/workflows/tests.yml` | Tests automatiques sur GitHub (`npm test` et `npm run test:e2e` à chaque envoi et demande de fusion) |
